@@ -188,7 +188,7 @@ bool getRecordings(const cTVScraperDB &db, std::set<cScraperRec, std::less<>> &r
 
     cScraperRec scraperRec(eventID, eventStartTime, sRecording.ChannelID(), sRecording.GetLanguage(), rec->Name(), movie_tv_id, season_number, episode_number, numberOfErrors, rec->Id() );
     if ((scraperRec.m_hd > 0 || numberOfErrors == 0) && has_sl(rec)) {
-      dsyslog2("try to improve recording '", rec->Name(), "' as it has sign language");
+//    dsyslog2("try to improve recording '", rec->Name(), "' as it has sign language");
       scraperRec.m_hd = 0;
       scraperRec.m_numberOfErrors = std::max(numberOfErrors, 1);
     }

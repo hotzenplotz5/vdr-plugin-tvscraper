@@ -97,7 +97,7 @@ cTVScraperConfig config;
 #include "services.c"
 #include "vdr/status.h"
 
-static const char *VERSION        = "1.2.15";
+static const char *VERSION        = "1.2.16";
 static const char *DESCRIPTION    = "Scraping movie and series info";
 
 //***************************************************************************
@@ -305,7 +305,7 @@ bool cPluginTvscraper::Initialize(void) {
 }
 
 bool cPluginTvscraper::Start(void) {
-  config.Initialize();
+  config.Initialize();  // must be called after cTVScraperConfig::SetupParse !!!!!
   overrides = new cOverRides();
   overrides->ReadConfig(cPlugin::ConfigDirectory(PLUGIN_NAME_I18N), "override.conf");
   overrides->ReadConfig(cPlugin::ResourceDirectory(PLUGIN_NAME_I18N), "override_tvs.conf");

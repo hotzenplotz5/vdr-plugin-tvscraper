@@ -47,7 +47,7 @@ from external EPG providers.
 Requirements
 ------------
 
-- vdr 2.4.0 or later. Recommended: vdr 2.7.9 or later (vdr 2.7.9 introduced languages for EPG texts)
+- VDR 2.4.0 or later. Recommended: VDR 2.7.9 or later (VDR 2.7.9 introduced languages for EPG texts)
 - libsqlite3   sqlite3 3.24.0 (2018-06-04) or later
 - libcurl
 - gcc v8 or later. gcc must support -std=c++17.
@@ -55,7 +55,6 @@ Requirements
 
 - libgumbo  (only for the example plugin). Package libgumbo-dev on debian.
   - Source: https://github.com/google/gumbo-parser/blob/master/original-README.md
-  - More up to date source: https://github.com/GerHobbelt/gumbo-parser should work. Compile this with make CFLAGS='-DNO_GUMBO_DEBUG'
 - unzip (only for the example2 plugin)
 - If you use TVGuide: Version 1.3.6+ is required
 - If you use SkinNopacity: Version 1.1.15+ is required
@@ -91,8 +90,6 @@ on the server might help
 As already mentioned, after first installations no channels are activated
 to be scraped. Please configure these channels in the plugin setup menu.
 (not required in --readOnlyClient mode).
-Additionally you can trigger scraping your already existing recordings,
-so that also for these recordings metadata will be created.
 
 With a "make install" the file "override.conf" which provides the
 possibility to define scraping behaviour manually (see description
@@ -100,26 +97,21 @@ below) is created in \<PLGCFGDIR\> (for debian based distributions,
 this should be /var/lib/vdr/plugins/tvscraper).
 An existing override.conf will not be overwritten.
 
-The plugins uses a sqlite3 database to store the necessary information.
+The plugin uses a sqlite3 database to store the necessary information.
 If /dev/shm/ is available, the database is kept in memory during runtime
 which improves performance. In the configured plugin basedir only a
-persistant backup of the database is stored then. If /dev/shm/ is not
+persistent backup of the database is stored then. If /dev/shm/ is not
 available, only the database file in the plugin base directory is used.
 
 Languages
 ---------
-This plugin uses the system language of the underlying operating system
-as main language ("system language"). All texts delivered by this plugin,
-e.g. using the service API, are given in this language.
-This language is also used as the default language of the EPG texts.
-For the language of the EPG texts, it is possible to configure an
-individual language for each channel in the plugin's setup menue.
 
+See doc/Languages.md
 
 External EPG
 ------------
-There are solutions to import external EPG to vdr, mixing the
-EIT EPG information (comming from the station) with the information
+There are solutions to import external EPG to VDR, mixing the
+EIT EPG information (coming from the station) with the information
 of the external EPG provider, and using own IDs for the EPG events.
 See, for example, [epgd](https://github.com/horchi/vdr-epg-daemon).
 While this works good over all, it breaks VDR functions relying
@@ -127,7 +119,7 @@ on data from EIT, like VPS.
 
 To ensure the complete VDR functionality relying on EIT (including VPS),
 another approach can be used: Leave VDR as is in almost all aspects,
-and only replace the description of the EPG events with infomation
+and only replace the description of the EPG events with information
 from an external EPG provider.
 For this, tvscraper has a plugin interface. These plugins can
 add the description for events, from external EPG providers.
@@ -141,7 +133,7 @@ mean that all [epgd](https://github.com/horchi/vdr-epg-daemon) features
 are available.
 - Install one or more plugins for external EPG providers (see below).
 A plugin is required for each external EPG provider configured in channelmap.conf
-- Restart vdr. That should be all.
+- Restart VDR. That should be all.
 
 The example plugin:
 - As proof of concept, an example plugin comes with tvscraper.
@@ -154,9 +146,9 @@ Make sure to use it only if this is allowed by the laws and
 regulations applicable to you.
 - Create the example plugin with "make plugins" in the tvscraper source directory
 - Install the example plugin with "sudo make install-plugins" in the tvscraper source directory
-- Restart vdr
+- Restart VDR
 - To disable this feature, remove channelmap.conf from \<PLGCFGDIR\>
-directoy and restart vdr
+directoy and restart VDR
 - To write another plugin, for another external EPG provider: use the "example" plugin as template
 
 Directories
@@ -173,56 +165,35 @@ Usage
 -----
 
 After the initial configuration the plugin runs completely independent in
-the background, you don't have to care about anything. The plugins checks
-every 10 minutes for new EPG events and collects the metadata for
+the background, you don't have to care about anything.
+
+The plugins checks every 10 minutes for new EPG events and collects the metadata for
 these events automatically.
 Every 24 hours already existing EPG events are re-scanned, in case they
 changed (same stations add the shorttext later on, and some stations
 change event IDs ...).
+All recordings known to VDR are regularly compared with the recordings in tvscrapers database.
+If there is a VDR recording not yet in tvscrapers database, this recording is scraped
+and added to tvscrapers database.
+This ensures automatic scraping of new recordings created by this VDR, another VDR or
+an external tool.
+Such new recordings may be created by timers, cutting a recording, or any other means.
 
 After each run the plugin performs a cleanup, all images for movies which
-are not available in the current EPG are deleted. Actors thumbs
+are not available in the current EPG or recordings are deleted. Actors thumbs
 are kept to avoid unnecessary traffic for the web services, because the
-propability that this data is needed in the future again is rather high.
-
-If a running recording is detected, the plugin marks the corresponding movie
-meta data so that the information for this movie will be kept permanentely.
+probability that this data is needed in the future again is rather high.
 
 Usage of override.conf
 ----------------------
 
 Even if tvscraper tries to do everything correct on
-it's own, in some cases scraping delivers wrong results. Some EPG events are
-not reasonable to scrape, because they reoccur constantly but deliver wrong
-results everytime, or tvscraper finds for a movie instead of a series
-(for instance german "Heute"). In such cases it is possible to use
-\<PLGCFGDIR\>/override.conf to adjust the scraping behaviour. Each line in
-this file has to start either with "ignore", "settype", "substitute" or
-"ignorePath":
+it's own, in some cases scraping delivers wrong results.
 
-- Ignore specific EPG events or recordings: just create a line in the format
-```
-ignore;string
-to ignore "string".
-```
-- Set scrape type for specific EPG event or recording:
-```
-settype;string;type
-"string" defines the name of the event or recording to set
-the type manually,
-"type" can be either "series" or "movie"
-```
-- Substitute Search String (deprecated):
-```
-substitute;string;substitution
-"string" is replaced by "substitution" in every search.
-Note: this is deprecated. You should rename the recordings
-```
-- Ignore all recordings in a dedicated directory:
-```
-ignorePath;string
-"string" can be any substring of a recording path, e.g. "music/"
-```
+You can use \<PLGCFGDIR\>/override.conf to adjust the scraping behaviour.
+
+The syntax and features of this file are described in comments at the
+beginning of this file, see conf/override.conf
 
 Service Interface
 -----------------
