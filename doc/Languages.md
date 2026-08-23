@@ -1,12 +1,12 @@
 # Content:
 
-Languages of EPG data sent by stations
+Languages of EPG Data Sent by Stations
 --------------------------------------
-Display language of tvscraper data
+Display Language of Tvscraper Data
 ----------------------------------
 
 
-# Languages of EPG data sent by stations
+# Languages of EPG Data Sent by Stations
 Stations send the language of EPG texts together with the EPG texts.
 VDR supports these languages since version 2.7.9.
 -> make sure to use VDR 2.7.9 or later, so the following features will work.
@@ -38,16 +38,24 @@ This language will be used if you select "default" for this recordings channel.
 If this channel is used for old (prior VDR 2.7.9) and new recordings, you should still explicitly maintain the language, to ensure the correct language for the old recordings.
 
 
-# Display language of tvscraper data
-The very first time VDR is started with tvscraper, tvscraper checks the operating system language.
-This language becomes the display language.
+# Display Language of Tvscraper Data
+The very first time VDR is started with tvscraper, tvscraper reads the operating system language from the locale and saves it in VDR's setup.conf.
 This language is displayed in the setup ("System language"), but cannot be changed.
+This language is the display language: Content from external databases is displayed in this language.
 Even if the operating system language is changed later, the tvscraper "System language" still remains the same.
 
-Reason: The data to be displayed is saved in database tables without any language information.
+Reason: Data to be displayed is saved in database tables without any language information. These texts are in the display language.
 This is a historical design flaw.
 
-To change the "System language":
+## Additional Languages
+You can change the additional languages in the setup menu. If a translation in the system language is not available in the external database, the plugin checks availability in an additional language, which is used as first fallback. As last resort, the original language is used.
+Notes:
+- As a consequence, some text might be displayed in an additional language or the original language.
+- The display language can differ from the EPG language
+
+
+
+## To change the "System language":
 - Stop VDR
 - Edit VDR's setup.conf, delete the line "tvscraper.defaultLanguage = ..."
 - Delete all tvscraper database tables like /dev/shm/tvscraper2.db and \<CACHEDIR\>/tvscraper2.db
