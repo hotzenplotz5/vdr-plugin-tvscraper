@@ -104,7 +104,7 @@ bool DownloadImg(cCurl *curl, cStr url, cStr localPath) {
       }
       cToSvFile df(localPath);
       if (CheckDownloadAccessDenied(df)) {
-        isyslog("tvscraper: download file failed, url: \"%s\" local path: \"%s\", AccessDenied, content \"%.*s\"", url.c_str(), localPath.c_str() , std::min(50, (int)cSv(df).length()), df.data() );
+        isyslog2("download file failed, url: \"", url, "\" local path: \"", localPath, "\", AccessDenied, content \"", trim(cSv(df).substr(0, 50)), "\"");
         remove(localPath);
         return false;
       }
