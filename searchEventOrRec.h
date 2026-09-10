@@ -6,7 +6,7 @@ public:
   cMovieOrTv *Scrape(int &statistics); // note: if nothing is found, NULL is returned. Otherwise, the images must be downloaded, and the returned cMovieOrTv must be deleted
 private:
   bool ScrapCheckOverride(sMovieOrTv &movieOrTv);
-  scrapType ScrapFind(vector<searchResultTvMovie> &searchResults, cSv &movieName, cSv &episodeSearchString);
+  scrapType ScrapFind(vector<searchResultTvMovie> &searchResults);
   int Store(const sMovieOrTv &movieOrTv);
   void SearchNew(vector<searchResultTvMovie> &resultSet);
   bool addSearchResults(iExtMovieTvDb *extMovieTvDb, vector<searchResultTvMovie> &resultSet, cSv searchString, const cCompareStrings &compareStrings, const cLanguage *lang);
@@ -23,6 +23,8 @@ private:
   int ScrapFindAndStore(sMovieOrTv &movieOrTv);
   bool CheckCache(sMovieOrTv &movieOrTv);
   void ScrapAssign(const sMovieOrTv &movieOrTv);
+  int searchEpisode(sMovieOrTv &movieOrTv, char delim, cSv &foundName, cSv &episodeSearchString);
+  int searchEpisode(int id, char delim);
   void getActorMatches(const char *actor, int &numMatchesAll, int &numMatchesFirst, int &numMatchesSure, cContainer &alreadyFound);
   void getDirectorWriterMatches(cSv directorWriter, int &numMatchesAll, int &numMatchesSure, cContainer &alreadyFound);
   void getDirectorWriterMatches(searchResultTvMovie &sR, const char *directors, const char *writers);
@@ -61,5 +63,4 @@ private:
   bool m_baseNameEquShortText = false;
   searchResultTvMovie m_searchResult_Movie;
   bool extDbConnected = false; // true, if request to rate limited internet db was required. Otherwise, false
-  bool m_episodeFound = false;
 };

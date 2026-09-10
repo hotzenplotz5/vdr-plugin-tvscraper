@@ -293,13 +293,12 @@ int cTv::searchEpisode_0(cSv tvSearchEpisodeString_i, const cYears &years, const
   bool debug = dbID() == 197649 || dbID() == 197648 || tvSearchEpisodeString_i.length() > 200;
   debug = debug || (tvSearchEpisodeString_i.length() > 0 && tvSearchEpisodeString_i[0] == 0);
   debug = debug || (tvSearchEpisodeString_i.length() > 1 && tvSearchEpisodeString_i[1] == 0);
-  debug = dbID() == -248837;
-  debug = dbID() == -420669;
+  debug = dbID() == -73762;
   debug = false;
   if (dbID() == -420669 && tvSearchEpisodeString_i == "Rudolph") tvSearchEpisodeString_i = "Rudolf";
-  if (debug) esyslog("tvscraper:DEBUG cTv::searchEpisode search string_i length %zu, \"%.*s\", dbid %i", tvSearchEpisodeString_i.length(), std::min(100, static_cast<int>(tvSearchEpisodeString_i.length())), tvSearchEpisodeString_i.data(), dbID());
+  if (debug) dsyslog("tvscraper:DEBUG cTv::searchEpisode search string_i length %zu, \"%.*s\", dbid %i", tvSearchEpisodeString_i.length(), std::min(100, static_cast<int>(tvSearchEpisodeString_i.length())), tvSearchEpisodeString_i.data(), dbID());
   cNormedString tvSearchEpisodeString(tvSearchEpisodeString_i);
-  if (debug) esyslog("tvscraper:DEBUG cTv::searchEpisode search string \"%s\", dbid %i", tvSearchEpisodeString.m_normedString.c_str(), dbID());
+  if (debug) dsyslog("tvscraper:DEBUG cTv::searchEpisode search string \"%s\", dbid %i", tvSearchEpisodeString.m_normedString.c_str(), dbID());
   int best_distance = 1000;
   int best_season = 0;
   int best_episode = 0;
@@ -317,7 +316,7 @@ int cTv::searchEpisode_0(cSv tvSearchEpisodeString_i, const cYears &years, const
 //      doesn't help for performance (norming one string only takes 5% of sentence_distance time
 //      makes changes to the norm algorithm almost impossible
     int distance = tvSearchEpisodeString.sentence_distance(episodeName);
-    if (debug && (distance < 600 || (season < 3)) ) esyslog("tvscraper:DEBUG cTv::searchEpisode search string \"%s\" episodeName \"%s\"  season %i episode %i dbid %i, distance %i", tvSearchEpisodeString.m_normedString.c_str(), episodeName, season, episode, dbID(), distance);
+    if (debug && (distance < 600 || (season < 3)) ) dsyslog("tvscraper:DEBUG cTv::searchEpisode search string \"%s\" episodeName \"%s\"  season %i episode %i dbid %i, distance %i", tvSearchEpisodeString.m_normedString.c_str(), episodeName, season, episode, dbID(), distance);
     if (season == 0) distance += 20; // avoid season == 0, could be making of, ...
     int f = years.find2(cYears::yearToInt(episode_air_date) );
     if (f == 2) distance = std::max(0, distance-100);
@@ -335,7 +334,7 @@ int cTv::searchEpisode_0(cSv tvSearchEpisodeString_i, const cYears &years, const
       best_episode = episode;
     }
   }
-  if (debug) esyslog("tvscraper:DEBUG cTv::searchEpisode search string \"%s\" best_season %i best_episode %i dbid %i, best_distance %i", tvSearchEpisodeString.m_normedString.c_str(), best_season, best_episode, dbID(), best_distance);
+  if (debug) dsyslog("tvscraper:DEBUG cTv::searchEpisode search string \"%s\" best_season %i best_episode %i dbid %i, best_distance %i", tvSearchEpisodeString.m_normedString.c_str(), best_season, best_episode, dbID(), best_distance);
   if (best_distance > 650) {  // accept a rather high distance here. We return the distance, so the caller can finally decide to take this episode or not
     m_seasonNumber = 0;
     m_episodeNumber = 0;
@@ -354,6 +353,7 @@ int cTv::searchEpisode(cSv tvSearchEpisodeString_i, cSv episodeName_ext_epg_prov
   bool debug = false;
   debug |= tvSearchEpisodeString_i == "Vorahnung";
   debug |= tvSearchEpisodeString_i == "Tag der Entscheidung";
+  debug = m_id == 73762;
   debug = false;
 
   int dist = searchEpisode_0(tvSearchEpisodeString_i, years, lang, season_guess, episode_guess);
@@ -724,8 +724,9 @@ int cMovieOrTv::searchEpisode(const cTVScraperDB *db, sMovieOrTv &movieOrTv, iEx
 // return 1000 if no episode was found
 // otherwise, return distance 0-999 (smaller numbers are better matches)
   bool debug = false;
-//  debug = movieOrTv.id == -294265;
-  if (debug) esyslog("tvscraper:DEBUG cTvMoviedb::searchEpisode search string \"%.*s\"", static_cast<int>(tvSearchEpisodeString.length()), tvSearchEpisodeString.data());
+  debug = movieOrTv.id == -73762;
+  debug = false;
+  if (debug) dsyslog3("tvSearchEpisodeString \"", tvSearchEpisodeString, "\" episodeName_ext_epg_provider \"", episodeName_ext_epg_provider, "\" baseNameOrTitle \"", baseNameOrTitle, "\"");
   movieOrTv.season  = 0;
   movieOrTv.episode = 0;
   if (!extMovieTvDb) return 1000;
@@ -735,7 +736,7 @@ int cMovieOrTv::searchEpisode(const cTVScraperDB *db, sMovieOrTv &movieOrTv, iEx
   if (!mv) return 1000;
   int distance = mv->searchEpisode(tvSearchEpisodeString, episodeName_ext_epg_provider, baseNameOrTitle, years, lang, shortText, description);
 
-  if (debug) esyslog("tvscraper:DEBUG cTvMoviedb::searchEpisode search string \"%.*s\" season %i episode %i", static_cast<int>(tvSearchEpisodeString.length()), tvSearchEpisodeString.data(), mv->m_seasonNumber, mv->m_episodeNumber);
+  if (debug) dsyslog3("distance ", distance, " season ", mv->m_seasonNumber, " episode ", mv->m_episodeNumber);
   if (distance != 1000) {
     movieOrTv.season  = mv->m_seasonNumber;
     movieOrTv.episode = mv->m_episodeNumber;

@@ -345,9 +345,7 @@ int cSearchEventOrRec::ScrapFindAndStore(sMovieOrTv &movieOrTv) {
     esyslog("tvscraper: scraping movie \"%s\", TV \"%s\", title \"%s\", orig. title \"%.*s\", network id %d, start time %s, event language %s, language ID %d", m_movieSearchString.c_str(), m_TVshowSearchString.c_str(), m_sEventOrRecording->Title(), static_cast<int>(m_originalTitle.length()), m_originalTitle.data(), m_network_id, cToSvDateTime("%Y-%m-%d %H:%M:%S", m_sEventOrRecording->StartTime() ).c_str(), m_sEventOrRecording->Language(), m_sEventOrRecording->GetLanguage()->Id()  );
   }
   vector<searchResultTvMovie> searchResults;
-  cSv episodeSearchString;
-  cSv foundName;
-  scrapType sType = ScrapFind(searchResults, foundName, episodeSearchString);
+  scrapType sType = ScrapFind(searchResults);
   if (searchResults.size() == 0) sType = scrapNone;
   movieOrTv.type = sType;
   if (sType == scrapNone) {
@@ -365,56 +363,76 @@ int cSearchEventOrRec::ScrapFindAndStore(sMovieOrTv &movieOrTv) {
     m_db->InsertCache(m_TVshowSearchString, m_sEventOrRecording, movieOrTv, m_baseNameEquShortText);
   } else {
 // something found
+    cSv foundName;
     movieOrTv.id = searchResults[0].id();
     movieOrTv.year = searchResults[0].m_yearMatch?searchResults[0].year()*searchResults[0].m_yearMatch:0;
     Store(movieOrTv);
     if (sType == scrapMovie) {
+      foundName = m_movieSearchString;
       movieOrTv.season = -100;
       movieOrTv.episode = 0;
       movieOrTv.episodeSearchWithShorttext = 0;
-      if (config.enableDebug) esyslog("tvscraper: movie \"%.*s\" successfully scraped, id %i", static_cast<int>(foundName.length()), foundName.data(), searchResults[0].id() );
+      if (config.enableDebug) esyslog("tvscraper: movie \"%.*s\" successfully scraped, id %i", static_cast<int>(m_movieSearchString.length()), m_movieSearchString.data(), searchResults[0].id() );
       m_db->InsertCache(m_movieSearchString_with_p, m_sEventOrRecording, movieOrTv, m_baseNameEquShortText);
     } else if (sType == scrapSeries) {
 // search episode
-      const cLanguage *lang = m_sEventOrRecording->GetLanguage();
-      movieOrTv.episodeSearchWithShorttext = episodeSearchString.empty()?1:0;
-      if (movieOrTv.episodeSearchWithShorttext == 1) {
-// pattern in title: TV show name
-//    in short text: episode name
-        episodeSearchString = m_baseNameEquShortText?m_episodeName:m_sEventOrRecording->EpisodeSearchString();
-        if (searchResults[0].getMatchEpisode() < 1000) {
-          if (searchResults[0].getMatchEpisode() <= 650) movieOrTv.episodeSearchWithShorttext = 3;
-// we request an episode match of the cached data only if there was a text match.
-// a number after the text is just too week, and if there was a year match this is reflected / checked in the cache anyway
-          float bestMatchText = searchResults[0].getMatchText();
-          std::string tv_name;
-          for (const searchResultTvMovie &searchResult: searchResults) {
-            if (searchResult.id() == searchResults[0].id() ) continue;
-            if ((searchResult.id()^searchResults[0].id()) < 0) continue; // we look for IDs in same database-> same sign
-            if (searchResult.movie()) continue;  // we only look for TV shows
-            if (abs(bestMatchText - searchResult.getMatchText()) > 0.001) continue;   // we only look for matches similar near
-            if (searchResult.m_normedName.sentence_distance(searchResults[0].m_normedName) > 200) continue;
-            m_db->setSimilar(searchResults[0].id(), searchResult.id() );
-            if (config.enableDebug) esyslog("tvscraper: setSimilar %i and %i", searchResults[0].id(), searchResult.id());
+      cSv episodeSearchString_delim;
+      searchEpisode(movieOrTv, searchResults[0].delim(), foundName, episodeSearchString_delim);
+
+/* Set TV shows to similar:
+* If 2 or more different TV shows (== differnt IDs in database) have similare names
+* (e.g. Doctor Who can be Doctor Who (2005) or Doctor Who (2023) or ...)
+* and one of then is found with cached data, it might be the wrong one.
+* We can still find the correct TV show using the episode in short text or in m_episodeName_ext_epg_provider
+*
+* If a TV show is identified in cache, we loop over all similar TV shows,
+* and search matching episodes with short text / m_episodeName_ext_epg_provider
+* This can identify the correct TV show, if:
+*   - episode was identified and short text or m_episodeName_ext_epg_provider was used for that
+*   - regexTitleShortTextChannel_seasonNumberEpisodeNumber was not used:
+*     this regex only checks patterns in short text, and will have identical distance for all TV shows
+*/
+      if (movieOrTv.episodeSearchWithShorttext > 0 && m_matchPurpose != eMatchPurpose::regexTitleShortTextChannel_seasonNumberEpisodeNumber &&
+         (movieOrTv.season != 0 || movieOrTv.episode != 0) ) {
+        float bestMatchText = searchResults[0].getMatchText();
+        for (const searchResultTvMovie &searchResult: searchResults) {
+          if (searchResult.id() == searchResults[0].id() ) continue;
+          if ((searchResult.id()^searchResults[0].id()) < 0) continue; // we look for IDs in same database-> same sign
+          if (searchResult.movie()) continue;  // we only look for TV shows
+          if (abs(bestMatchText - searchResult.getMatchText()) > 0.001) continue;   // we only look for matches similar near
+          if (searchResult.m_normedName.sentence_distance(searchResults[0].m_normedName) > 200) continue;
+          m_db->setSimilar(searchResults[0].id(), searchResult.id() );
+          if (config.enableDebug) dsyslog("tvscraper: setSimilar %i and %i", searchResults[0].id(), searchResult.id());
+        }
+      }
+
+      if (m_movieSearchString == m_TVshowSearchString || movieOrTv.episodeSearchWithShorttext == 0)
+        m_db->InsertCache(m_movieSearchString_with_p, m_sEventOrRecording, movieOrTv, m_baseNameEquShortText);
+      else
+        m_db->InsertCache(m_TVshowSearchString, m_sEventOrRecording, movieOrTv, m_baseNameEquShortText);
+
+      if (config.enableDebug) {
+        if (m_matchPurpose == eMatchPurpose::regexTitleShortTextChannel_seasonNumberEpisodeNumber) {
+          esyslog2(searchResults[0].id() > 0?"":"TV", "tv \"", foundName, "\", successfully scraped, id ", movieOrTv.id, ", season ", movieOrTv.season, ", episode ", movieOrTv.episode, ". Searched episode with regexTitleShortTextChannel_seasonNumberEpisodeNumber");
+        } else {
+          cSv episodeSearchString = m_baseNameEquShortText?m_episodeName:m_sEventOrRecording->EpisodeSearchString();
+          cToSvConcat episodeSearchStrings;
+          if (movieOrTv.season == 0 && movieOrTv.episode == 0) {
+// no episode found
+            episodeSearchStrings.concat('"', episodeSearchString, '"');
+            if (!m_episodeName_ext_epg_provider.empty() ) episodeSearchStrings.concat(" and with \"", m_episodeName_ext_epg_provider, "\"");
+            if (!episodeSearchString_delim.empty() ) episodeSearchStrings.concat(" and with \"", episodeSearchString_delim, "\"");
+            esyslog2(searchResults[0].id() > 0?"":"TV", "tv \"", foundName, "\", successfully scraped, id ", movieOrTv.id, ". No episode found. Searched episode with ", episodeSearchStrings);
+          } else {
+// episode found
+            if (episodeSearchString_delim.empty() ) {
+              episodeSearchStrings.concat('"', episodeSearchString, '"');
+              if (!m_episodeName_ext_epg_provider.empty() ) episodeSearchStrings.concat(" and with \"", m_episodeName_ext_epg_provider, "\"");
+            } else episodeSearchStrings.concat('"', episodeSearchString_delim, '"');
+            esyslog2(searchResults[0].id() > 0?"":"TV", "tv \"", foundName, "\", successfully scraped, id ", movieOrTv.id, ", season ", movieOrTv.season, ", episode ", movieOrTv.episode, ". Searched episode with ", episodeSearchStrings);
           }
         }
-        if (m_matchPurpose == eMatchPurpose::regexTitleShortTextChannel_seasonNumberEpisodeNumber) {
-          movieOrTv.season = m_season;
-          movieOrTv.episode = m_episode;
-        } else {
-          cMovieOrTv::searchEpisode(m_db, movieOrTv, getExtMovieTvDb(movieOrTv), episodeSearchString, m_episodeName_ext_epg_provider, m_baseNameOrTitle, m_years, lang, m_sEventOrRecording->ShortText(), m_sEventOrRecording->Description());
-        }
-
-        if (m_movieSearchString == m_TVshowSearchString)
-          m_db->InsertCache(m_movieSearchString_with_p, m_sEventOrRecording, movieOrTv, m_baseNameEquShortText);
-        else
-          m_db->InsertCache(m_TVshowSearchString, m_sEventOrRecording, movieOrTv, m_baseNameEquShortText);
-      } else {
-// pattern in title: TV show name - episode name
-        cMovieOrTv::searchEpisode(m_db, movieOrTv, getExtMovieTvDb(movieOrTv), episodeSearchString, m_episodeName_ext_epg_provider, "", m_years, lang, nullptr, nullptr);
-        m_db->InsertCache(m_movieSearchString_with_p, m_sEventOrRecording, movieOrTv, m_baseNameEquShortText);
       }
-      if (config.enableDebug) esyslog("tvscraper: %stv \"%.*s\", episode \"%.*s\" successfully scraped, id %i season %i episode %i", searchResults[0].id() > 0?"":"TV", static_cast<int>(foundName.length()), foundName.data(), static_cast<int>(episodeSearchString.length()), episodeSearchString.data(), movieOrTv.id, movieOrTv.season, movieOrTv.episode);
     }
     if (config.enableDebug) {
       log(searchResults[0], foundName);
@@ -453,11 +471,9 @@ void cSearchEventOrRec::log(const searchResultTvMovie &searchResult, cSv foundNa
     searchResult.log(foundName);
   }
 }
-scrapType cSearchEventOrRec::ScrapFind(vector<searchResultTvMovie> &searchResults, cSv &foundName, cSv &episodeSearchString) {
+scrapType cSearchEventOrRec::ScrapFind(vector<searchResultTvMovie> &searchResults) {
 //  bool debug = m_TVshowSearchString == "james cameron's dark angel";
   bool debug = false;
-  foundName = cSv();
-  episodeSearchString = cSv();
   SearchNew(searchResults);
   if (searchResults.size() == 0) return scrapNone; // nothing found
 // something was found. Add all information which is available for free
@@ -485,7 +501,6 @@ scrapType cSearchEventOrRec::ScrapFind(vector<searchResultTvMovie> &searchResult
     if (end->getMatch() < 0.3) return scrapNone; // nothing good enough found
     ++end; // enhance best match, so we can find at least one
   }
-  m_episodeFound = false;
   std::vector<searchResultTvMovie>::iterator new_end;
 // in case of results which are "similar" good, add more information to find the best one
   if (selectBestAndEnhanceIfRequired(searchResults.begin(), end,     new_end, 0.2,  &enhance1) ) {
@@ -496,7 +511,7 @@ scrapType cSearchEventOrRec::ScrapFind(vector<searchResultTvMovie> &searchResult
 // no more information can be added. Best result is in searchResults[0]
   if (debug) esyslog("tvscraper: ScrapFind, found: %i, title: \"%s\"", searchResults[0].id(), m_TVshowSearchString.c_str() );
   if (searchResults[0].getMatch() < config.minMatchFinal) return scrapNone; // nothing good enough found
-  if (searchResults[0].movie() ) { foundName = m_movieSearchString; return scrapMovie;}
+  if (searchResults[0].movie() ) return scrapMovie;
   int n_tv_id = m_db->getNormedTvId(searchResults[0].id());
   if (searchResults[0].id() != n_tv_id) {
     for (auto &i :searchResults) {
@@ -522,8 +537,6 @@ scrapType cSearchEventOrRec::ScrapFind(vector<searchResultTvMovie> &searchResult
       }
     }
   }
-  if (searchResults[0].delim() ) splitNameEpisodeName(searchResults[0].delim(), foundName, episodeSearchString, true);
-  else foundName = m_TVshowSearchString;
   return scrapSeries;
 }
 
@@ -629,7 +642,8 @@ bool cSearchEventOrRec::CheckCache(sMovieOrTv &movieOrTv) {
     }
   }
   bool debug = movieOrTv.id == -315940 || movieOrTv.id == -342196;
-  if (debug) esyslog("tvscraper: ERROR, movieOrTv.id == %i, m_TVshowSearchString %s", movieOrTv.id, m_TVshowSearchString.c_str() );
+  debug = false;
+  if (debug) dsyslog("tvscraper: ERROR, movieOrTv.id == %i, m_TVshowSearchString %s", movieOrTv.id, m_TVshowSearchString.c_str() );
 // cache found
   std::string episodeSearchString;
   if (movieOrTv.type != scrapNone && movieOrTv.id != 0) {
@@ -641,39 +655,39 @@ bool cSearchEventOrRec::CheckCache(sMovieOrTv &movieOrTv) {
         movieOrTv.season = m_season;
         movieOrTv.episode = m_episode;
       } else {
-      m_db->m_cache_episode_search_time.start();
+        m_db->m_cache_episode_search_time.start();
 // delete cached season / episode information: if we cannot get this information from short text -> no episode found
-      movieOrTv.season = 0;
-      movieOrTv.episode = 0;
+        movieOrTv.season = 0;
+        movieOrTv.episode = 0;
 
-      episodeSearchString = m_baseNameEquShortText?m_episodeName:m_sEventOrRecording->EpisodeSearchString();
-      int min_distance = 1000;
-      sMovieOrTv movieOrTv_best;
-      const cLanguage *lang = m_sEventOrRecording->GetLanguage();
-      for (int id: cSqlGetSimilarTvShows(m_db, movieOrTv.id))
-      {
-        sMovieOrTv movieOrTv2 = movieOrTv;
-        movieOrTv2.id = id;
-        int distance = cMovieOrTv::searchEpisode(m_db, movieOrTv2, getExtMovieTvDb(movieOrTv2), episodeSearchString, m_episodeName_ext_epg_provider, m_baseNameOrTitle, m_years, lang, m_sEventOrRecording->ShortText(), m_sEventOrRecording->Description() );
-        if (distance < min_distance) {
-          min_distance = distance;
-          movieOrTv_best = movieOrTv2;
+        episodeSearchString = m_baseNameEquShortText?m_episodeName:m_sEventOrRecording->EpisodeSearchString();
+        int min_distance = 1000;
+        sMovieOrTv movieOrTv_best;
+        const cLanguage *lang = m_sEventOrRecording->GetLanguage();
+        for (int id: cSqlGetSimilarTvShows(m_db, movieOrTv.id))
+        {
+          sMovieOrTv movieOrTv2 = movieOrTv;
+          movieOrTv2.id = id;
+          int distance = cMovieOrTv::searchEpisode(m_db, movieOrTv2, getExtMovieTvDb(movieOrTv2), episodeSearchString, m_episodeName_ext_epg_provider, m_baseNameOrTitle, m_years, lang, m_sEventOrRecording->ShortText(), m_sEventOrRecording->Description() );
+          if (distance < min_distance) {
+            min_distance = distance;
+            movieOrTv_best = movieOrTv2;
+          }
         }
-      }
-      m_db->m_cache_episode_search_time.stop();
-      if (movieOrTv.episodeSearchWithShorttext == 3 && min_distance > 650) return false;
+        m_db->m_cache_episode_search_time.stop();
+        if (movieOrTv.episodeSearchWithShorttext == 3 && min_distance > 650) return false;
 // episode match required for cache, but not found (ignore coincidence matches with distance > 650)
 
-      if (m_matchPurpose == eMatchPurpose::regexTitleShortTextChannel_seasonNumberEpisodeNumber) {
-        movieOrTv.season = m_season;
-        movieOrTv.episode = m_episode;
-      } else if (min_distance < 1000) movieOrTv = movieOrTv_best; // otherwise, there was no episode match
+        if (m_matchPurpose == eMatchPurpose::regexTitleShortTextChannel_seasonNumberEpisodeNumber) {
+          movieOrTv.season = m_season;
+          movieOrTv.episode = m_episode;
+        } else if (min_distance < 1000) movieOrTv = movieOrTv_best; // otherwise, there was no episode match
 
 // was (min_distance < 950). But, this results in episode = 0 and season = 0.
 // so, better to use the episode / season found, even if it is a very weak match.
 // also, we must do it here the same way we do it in ScrapFindAndStore(),
 // where we also have no min_distance for episode match
-    }
+      }
     }
     if (Store(movieOrTv) == -1) return false;
   }
@@ -947,27 +961,13 @@ int cSearchEventOrRec::enhance1(searchResultTvMovie &sR, cSearchEventOrRec &sear
 }
 int cSearchEventOrRec::enhance2(searchResultTvMovie &searchResult, cSearchEventOrRec &searchEventOrRec) {
   bool debug = searchResult.id() == -353808 || searchResult.id() == -250822 || searchResult.id() == 440757;
-  debug = searchResult.id() == -420669;
+  debug = searchResult.id() == -73762;
   debug = false;
-  if (debug) esyslog("tvscraper: enhance2 (1)" );
+  if (debug) dsyslog3("(1)");
 
   if (searchResult.movie() ) return 0;
-//  Transporter - The Mission: Is a movie, and we should not give negative point for having no episode match
   if (searchResult.simulateMatchEpisode(0) < config.minMatchFinal) return 0; // best possible distance is 0. If, with this distance, the result will still not be selected, we don't need to calculate the distance
-  cSv foundName;
-  cSv episodeSearchString;
-  sMovieOrTv movieOrTv;
-  movieOrTv.id = searchResult.id();
-  movieOrTv.type = scrapSeries;
-  if (debug) esyslog("tvscraper: enhance2 (2)" );
-// search episode
-  movieOrTv.episodeSearchWithShorttext = searchResult.delim()?0:1;
-  if (movieOrTv.episodeSearchWithShorttext) episodeSearchString = searchEventOrRec.m_baseNameEquShortText?searchEventOrRec.m_episodeName:searchEventOrRec.m_sEventOrRecording->EpisodeSearchString();
-  else searchEventOrRec.splitNameEpisodeName(searchResult.delim(), foundName, episodeSearchString, true);
-  const cLanguage *lang = searchEventOrRec.m_sEventOrRecording->GetLanguage();
-  int distance = cMovieOrTv::searchEpisode(searchEventOrRec.m_db, movieOrTv, searchEventOrRec.getExtMovieTvDb(movieOrTv), episodeSearchString, searchEventOrRec.m_episodeName_ext_epg_provider, searchEventOrRec.m_baseNameOrTitle, searchEventOrRec.m_years, lang, searchEventOrRec.m_sEventOrRecording->ShortText(), searchEventOrRec.m_sEventOrRecording->Description() );
-  if (debug) esyslog("tvscraper: enhance2 (3), episodeSearchString \"%.*s\", lang %s, land_id %d, distance = %d", (int)episodeSearchString.length(), episodeSearchString.data(), lang->Thetvdb(), lang->Id(), distance);
-  searchEventOrRec.m_episodeFound = distance != 1000;
+  int distance = searchEventOrRec.searchEpisode(searchResult.id(), searchResult.delim());
   searchResult.setMatchEpisode(distance);
   return 0;
 }
@@ -984,3 +984,85 @@ bool cSearchEventOrRec::splitNameEpisodeName(char delim, cSv &foundName, cSv &ep
     esyslog("tvscraper, ERROR splitNameEpisodeName delim %c, m_movieSearchString_with_p = %s", delim, m_movieSearchString_with_p.c_str());
   return ret;
 }
+
+int cSearchEventOrRec::searchEpisode(int id, char delim) {
+// input:
+//   - if delim != 0 we also use the text behind delim to search the episode
+//   - id: movieOrTv.id
+//
+// output:
+//   - Return value: distance
+
+  sMovieOrTv movieOrTv;
+  movieOrTv.id = id;
+  movieOrTv.type = scrapSeries;
+  cSv foundName;
+  cSv episodeSearchString;
+  return searchEpisode(movieOrTv, delim, foundName, episodeSearchString);
+}
+int cSearchEventOrRec::searchEpisode(sMovieOrTv &movieOrTv, char delim, cSv &foundName, cSv &episodeSearchString) {
+// input:
+//   - if delim != 0 we also use the text behind delim to search the episode
+//   - movieOrTv.type
+//   - movieOrTv.id
+//
+// output:
+//   - Return value: distance
+//   - movieOrTv.episodeSearchWithShorttext 0,1 or 3: where the episode was found
+//   - movieOrTv.season, movieOrTv.episode if distance < 1000
+//   - foundName: m_TVshowSearchString, or the part before delim
+//   - episodeSearchString: part after delim, but only if this is the choosen result
+
+  bool debug = false;
+//debug = movieOrTv.id == -73762;
+  if (m_matchPurpose == eMatchPurpose::regexTitleShortTextChannel_seasonNumberEpisodeNumber) {
+    movieOrTv.season = m_season;
+    movieOrTv.episode = m_episode;
+    movieOrTv.episodeSearchWithShorttext = 1;
+    foundName = m_TVshowSearchString;
+    episodeSearchString = cSv();
+    return 950; // indicate that we found season & episode. But near 1000, as this is equal for all search results, so no information if the search result is good
+  }
+  const cLanguage *lang = m_sEventOrRecording->GetLanguage();
+  cSv episodeSearchString_0;
+  cSv episodeSearchString_delim;
+  cSv foundName_delim;
+  sMovieOrTv movieOrTv_0 = movieOrTv;
+  sMovieOrTv movieOrTv_delim = movieOrTv;
+  int dist_0 = 1000;
+  int dist_delim = 1000;
+
+// episode without information in title
+  episodeSearchString_0 = m_baseNameEquShortText?m_episodeName:m_sEventOrRecording->EpisodeSearchString();
+  dist_0 = cMovieOrTv::searchEpisode(m_db, movieOrTv_0, getExtMovieTvDb(movieOrTv), episodeSearchString_0, m_episodeName_ext_epg_provider, m_baseNameOrTitle, m_years, lang,  m_sEventOrRecording->ShortText(), m_sEventOrRecording->Description());
+
+  if (debug) dsyslog3("delim ", delim, " episodeSearchString \"", episodeSearchString_0, "\" dist_0 ", dist_0);
+  if (delim) {
+    splitNameEpisodeName(delim, foundName_delim, episodeSearchString_delim, true);
+    dist_delim = cMovieOrTv::searchEpisode(m_db, movieOrTv_delim, getExtMovieTvDb(movieOrTv), episodeSearchString_delim, cSv(), "", m_years, lang, nullptr, nullptr);
+    if (debug) dsyslog3("delim ", delim, " episodeSearchString \"", episodeSearchString_delim, "\" dist_delim ", dist_delim);
+  }
+  if (dist_0 == 1000 && dist_delim == 1000) {
+    movieOrTv.season = 0;
+    movieOrTv.episode = 0;
+    movieOrTv.episodeSearchWithShorttext = delim?0:1;
+    foundName = delim?foundName_delim:m_TVshowSearchString;
+    episodeSearchString = episodeSearchString_delim; // to indicate that we also searched for episodeSearchString_delim
+    return 1000;
+  }
+  if (dist_0 < dist_delim) {   // smaller distance is better!!
+// result with short text is better
+    movieOrTv = movieOrTv_0;
+    movieOrTv.episodeSearchWithShorttext = dist_0 <= 650?3:1;   // 3: episode match required for cache !!!
+    foundName = m_TVshowSearchString;
+    episodeSearchString = cSv();  // unclear if episodeSearchString_0 or m_episodeName_ext_epg_provider
+    return dist_0;
+  } else {
+    movieOrTv = movieOrTv_delim;
+    movieOrTv.episodeSearchWithShorttext = 0;
+    foundName = foundName_delim;
+    episodeSearchString = episodeSearchString_delim;
+    return dist_delim;
+  }
+}
+

@@ -14,7 +14,7 @@ searchResultTvMovie::searchResultTvMovie(int id, bool movie, const char *year):
   m_matches[3].weight = 0.2; // match duration
   m_matches[4].weight = 0.3; // match actors
   m_matches[5].weight = 0.1; // match director writer
-  m_matches[6].weight = 0.3; // match episode (for tv shows with episode only)
+  m_matches[6].weight = 1.0; // match episode (for tv shows with episode only) -> only improves result. High weight required, to make an impact on good results
   m_matches[7].weight = 0.3; // baseNameEquShortText -> extra points for series
   m_matches[8].weight = 0.0001; // positionInExternalResult
   m_matches[9].weight = 0.2; // translation available
