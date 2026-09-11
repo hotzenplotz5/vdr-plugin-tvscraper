@@ -684,14 +684,14 @@ const char **cPluginTvscraper::SVDRPHelpPages(void) {
     "    Use full path name to the recording directory, including the video directory and the actual '*.rec'.\n"
     "SCRE\n"
     "    Scrap all recordings.\n"
-    "    Before that, delete all existing scrap results for recordings.\n"
+    "    Before that, delete all existing scrap results for recordings.\n\n"
     "    Note: Cache is not deleted, and will be used.\n"
     "    Alternate command: ScrapRecordings",
     "SCEP\n"
     "    Scrap EPG.\n"
     "    Before that, delete all existing scrap results for EPG.\n"
     "    Note: Cache is not deleted, and will be used.\n"
-    "    Alternate command: ScrapEPG.\n"
+    "    Alternate command: ScrapEPG.\n",
     "CRDD <recording>\n"
     "    Clear cached runtime and duration deviation for this recording.\n"
     "    Use full path name to the recording directory, including the video directory and the actual '*.rec'.",
