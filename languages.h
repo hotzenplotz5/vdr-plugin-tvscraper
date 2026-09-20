@@ -325,7 +325,8 @@ inline const cLanguage *cLanguages::GetLanguageFromSetup(const tChannelID &chann
 }
 
 inline void cLanguages::setDefaultLanguage() {
-  std::string loc = setlocale(LC_NAME, NULL);
+  std::string loc(cSv(setlocale(LC_MESSAGES, NULL)));  // LC_MESSAGES         Localizable natural-language messages
+// A locale name is typically of the form language[_territory][.codeset][@modifier]
   size_t index = loc.find_first_of("_");
   if (index != 2) {
     esyslog3("language ", loc, " index = ", index, " use en-US as default language");

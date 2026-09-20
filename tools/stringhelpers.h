@@ -1308,9 +1308,10 @@ class cToSvConcat: public cToSv {
       m_pos_for_append = to_chars10_internal::itoa(m_pos_for_append, i);
       return *this;
     }
-// double
-    cToSvConcat &operator<<(double i) {
-      return appendFormatted("%g", i);
+// float / double
+template<typename T, std::enable_if_t<std::is_floating_point_v<T>, bool> = true>
+    cToSvConcat &operator<<(T d) {
+      return appendFormatted("%g", d);
     }
 
 // ========================
@@ -1348,6 +1349,17 @@ class cToSvConcat: public cToSv {
 // =======================
 // special appends
 // =======================
+
+template<typename T, std::enable_if_t<std::is_floating_point_v<T>, bool> = true>
+    cToSvConcat &appendDoubleF(T d) {
+// like %f, but remove trailing 0s afer .,
+      appendFormatted("%f", d);
+      if (m_pos_for_append == m_buffer) return *this;  // empty
+      char last;
+      do last = *--m_pos_for_append; while (last == '0' && m_pos_for_append > m_buffer);
+      if (last != '.' && last != ',') ++m_pos_for_append;
+      return *this;
+    }
 
 // =======================
 // appendInt:   append integer (with some format options)
@@ -1531,6 +1543,63 @@ template<typename T, std::enable_if_t<sizeof(T) == 16, bool> = true>
       return appendDateTime(fmt, &tm_r);
     }
 // =======================
+// appendStringEscaped
+    cToSvConcat &appendStringEscapedAndCorrectNonUTF8(cSv text) {
+// Escapes strings as required for the shell, Json and JavaScript string literals in html pages
+// !!! the result is enclosed in unescaped " !!!!!!!!!!!!!
+
+/*
+ * see https://www.json.org/json-en.html -> string:
+ * see https://ecma-international.org/wp-content/uploads/ECMA-404.pdf
+ *    All code points may be placed within the quotation marks except for the code points that must be escaped:
+ *      quotation mark (U+0022), reverse solidus (U+005C), and the control characters U+0000 to U+001F.
+ *
+ * Escape sequences:
+ *   quotation mark "", reverse solidus \, solidus /, backspace b, formfeed f, linefeed n, carriage return r, horizonal tab t
+*/
+// Other control characters and non-utf8 are replaced with the Replacement character U+FFFD
+// see also https://stackoverflow.com/questions/7724448/simple-json-string-escape-for-c
+
+      concat('"');
+      size_t i = 0;                 // number of not yet appended chars
+      const char* notAppended = text.data();  // position of the first character which is not yet appended
+      for (cSv::size_type pos = 0; pos < text.length(); ++pos) {
+        if ((unsigned char)text[pos] <= '\"') {
+          switch(text[pos]) {
+            case '\"': append(notAppended, i); append("\\"); notAppended += i; i = 1; break;
+            case '\n': append(notAppended, i); append("\\n"); notAppended += i + 1; i = 0; break;
+            case '\r': append(notAppended, i); append("\\r"); notAppended += i + 1; i = 0; break;
+            case '\t': append(notAppended, i); append("\\t"); notAppended += i + 1; i = 0; break;
+            case ' ':
+            case '!':
+              ++i; break;  // just append these characters, no encoding
+            default:  // replace control characters with the Replacement character
+              append(notAppended, i); append("\xEF\xBF\xBD"); notAppended += i + 1; i = 0; break;
+            }
+          continue;
+        }
+        if ((unsigned char)text[pos] <= 127) {
+          if (text[pos]  == '\\') {
+            append(notAppended, i); append("\\"); notAppended += i; i = 1; // this results in appending two backslashs
+          } else {
+            ++i; // just append these characters, no encoding
+          }
+          continue;
+        }
+        int l = utf8CodepointIsValid(text, pos);
+        if (l == 0) {
+          // invalid UTF8, replace with the Replacement character
+          append(notAppended, i); append("\xEF\xBF\xBD"); notAppended += i + 1; i = 0;
+        } else {
+          i += l;
+          pos += l-1;
+        }
+      }
+      append(notAppended, i);
+      concat('"');
+      return *this;
+    }
+// =======================
 // appendUrlEscaped
     cToSvConcat &appendUrlEscaped(cSv sv) {
       const char* reserved = " !#$&'()*+,/:;=?@[]\"<>\n\r\t\\%";
@@ -1558,6 +1627,50 @@ template<typename T, std::enable_if_t<sizeof(T) == 16, bool> = true>
       }
       return *this;
     }
+// =======================
+// appendJson
+    cToSvConcat &appendJsonComma() {
+// only append comma if required
+// -> do not append comma if empty or last non-whitespace is any of {[:,
+      if (m_pos_for_append == m_buffer) return *this;  // empty
+      char last;
+      char *right = m_pos_for_append;
+      do {
+        last = *--right;
+      } while ((unsigned char)last < 33 && right > m_buffer);
+      if (right == m_buffer) return *this;    // only whitespace
+
+      if (strchr("{[:,", last) == nullptr) *this << ",\n";
+      return *this;
+    }
+    cToSvConcat &appendJsonTag(cSv tag) {
+// "<$tag$>":
+      appendJsonComma();
+      appendStringEscapedAndCorrectNonUTF8(tag) << ":";
+      return *this;
+    }
+    cToSvConcat &appendJsonTag(cSv tag, cSv value) {
+// "<$tag$>": "<$value$>"
+      appendJsonComma();
+      appendStringEscapedAndCorrectNonUTF8(tag) << ": ";
+      appendStringEscapedAndCorrectNonUTF8(value);
+      return *this;
+    }
+template<typename T, std::enable_if_t<std::is_integral_v<T> && !std::is_same_v<T, bool>, bool> = true>
+    cToSvConcat &appendJsonTag(cSv tag, T value) {
+// "<$tag$>": <$value$>
+      appendJsonComma();
+      appendStringEscapedAndCorrectNonUTF8(tag) << ": " << value;
+      return *this;
+    }
+template<typename T, std::enable_if_t<std::is_same_v<T, bool>, bool> = true>
+    cToSvConcat &appendJsonTag(cSv tag, T value) {
+// "<$tag$>": value?"true":"false"
+      appendJsonComma();
+      appendStringEscapedAndCorrectNonUTF8(tag) << ": " << (value?"true":"false");
+      return *this;
+    }
+
 // ========================
 // get data
     operator cSv() const { return cSv(m_buffer, m_pos_for_append-m_buffer); }
@@ -1632,6 +1745,15 @@ template<typename T, std::enable_if_t<sizeof(T) == 16, bool> = true>
 #define isyslog3(...) isyslog(PLUGIN_NAME_I18N " INFO %s, %s", __func__, cToSvConcat(__VA_ARGS__).c_str())
 #define dsyslog3(...) dsyslog(PLUGIN_NAME_I18N " DEBUG %s, %s", __func__, cToSvConcat(__VA_ARGS__).c_str())
 
+template<std::size_t N = 255>
+class cToSvDoubleF: public cToSvConcat<N> {
+  public:
+template<typename T, std::enable_if_t<std::is_floating_point_v<T>, bool> = true>
+    cToSvDoubleF (T f) {
+      this->appendDoubleF(f);
+    }
+};
+
 template<size_t N=0>
 class cToSvInt: public cToSvConcat<std::max(N, (size_t)20)> {
   public:
@@ -1676,6 +1798,13 @@ class cToSvReplace: public cToSvConcat<N> {
   public:
     cToSvReplace(cSv text, cSv substring, cSv replacement) {
       this->appendReplace(text, substring, replacement);
+    }
+};
+template<std::size_t N = 255>
+class cToSvStringEscapedAndCorrectNonUTF8: public cToSvConcat<N> {
+  public:
+    cToSvStringEscapedAndCorrectNonUTF8(cSv text) {
+      this->appendStringEscapedAndCorrectNonUTF8(text);
     }
 };
 
@@ -2411,6 +2540,10 @@ class cSortedVector {
       if (i == end() || m_cmp(t, *i)) m_v.insert(i, t);
       return i;
     }
+    template <class InputIterator>
+    void insert (InputIterator first, InputIterator last) {
+      for(InputIterator c = first; c != last; ++c) insert(*c);
+    }
     template<class K> iterator find(const K& x) {
       iterator i = std::lower_bound(begin(), end(), x, m_cmp);
       return i == end() || m_cmp(x, *i) ? end() : i;
@@ -2448,6 +2581,22 @@ inline std::regex getRegex(cSv sv, const std::locale &locale, std::regex::flag_t
     return std::regex();
   }
 }
+
+inline std::string canonicalize_file_name_string(const char *path) {
+  if (!path || !*path) {
+    esyslog3("path is empty");
+    return std::string();
+  }
+  char *can_path = canonicalize_file_name(path);
+  if (!can_path) {
+    esyslog3("can_path is empty, errno: ", errno, ", path: ", path);
+    return std::string();
+  }
+  std::string result = can_path;
+  free(can_path);
+  return result;
+}
+
 
 // =========================================================
 // Utility to measure times (performance) ****************
