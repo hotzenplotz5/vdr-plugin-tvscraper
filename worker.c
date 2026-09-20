@@ -606,7 +606,7 @@ void cTVScraperWorker::Action(void) {
         bool newEvents = ScrapEPG();
         if (newEvents) TouchFile(config.GetEPG_UpdateFileName().c_str());
         if (newEvents && Running() ) cMovieOrTv::DeleteAllIfUnused(db);
-        if (newEvents && Running() ) db->BackupToDisc();
+        if (newEvents) db->BackupToDisc();
       }
       if (!Running() ) break;
 //    dsyslog("tvscraper: epg scraping done");
