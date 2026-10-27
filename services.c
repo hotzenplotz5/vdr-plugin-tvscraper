@@ -36,7 +36,7 @@ class cScraperVideoImp: public cScraperVideo_v01 {
     virtual std::vector<cTvMedia> getImages(eOrientation orientation, int maxImages = 3, bool fullPath = true);
     virtual std::vector<std::unique_ptr<cCharacter>> getCharacters(bool fullPath = true);
     virtual int getDurationDeviation();
-    virtual int getHD();  // 0: SD. 1: HD. 2: UHD (note: might be changed in future. But: the higher, the better)
+    virtual int getHD();  // -2: Unknown. -1: Radio. 0: SD, 1: HD, >1: UHD or better (might be changed in future. But: the higher, the better)
     virtual int getLanguage();
     virtual bool getMovieOrTv(std::string *title, std::string *originalTitle, std::string *tagline, std::string *overview, std::vector<std::string> *genres, std::string *homepage, std::string *releaseDate, bool *adult, int *runtime, float *popularity, float *voteAverage, int *voteCount, std::vector<std::string> *productionCountries, std::string *imdbId, int *budget, int *revenue, int *collectionId, std::string *collectionName, std::string *status, std::vector<std::string> *networks, int *lastSeason);
 
@@ -164,7 +164,7 @@ std::vector<cTvMedia> cScraperVideoImp::getImages(eOrientation orientation, int 
 
 int cScraperVideoImp::getHD() {
   if (m_channelID.Valid()) return config.ChannelHD(m_channelID);
-  return -1;
+  return -2;
 }
 int cScraperVideoImp::getLanguage() {
   if (m_language) return m_language->Id();

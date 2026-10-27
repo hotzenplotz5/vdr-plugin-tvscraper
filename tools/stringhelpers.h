@@ -254,7 +254,7 @@ template<class IT> iterator_end               end  (const const_reverse_iterator
 inline int utf8CodepointIsValid(const char *p) {
 // p must be zero terminated
 
-// In case of invalid UTF8, return 0
+// In case of invalid utf8, return 0
 // otherwise, return number of characters for this UTF codepoint
   static const uint8_t LEN[] = {2,2,2,2,3,3,4,0};
 
@@ -263,7 +263,7 @@ inline int utf8CodepointIsValid(const char *p) {
   return len;
 }
 inline int utf8CodepointIsValid(cSv sv, cSv::size_type pos) {
-// In case of invalid UTF8, return 0
+// In case of invalid utf8, return 0
 // otherwise, return number of characters for this utf8 codepoint
   static const uint8_t LEN[] = {2,2,2,2,3,3,4,0};
 
@@ -324,7 +324,7 @@ template<class C>
     const C_IT m_it_end;
     inline static const uint8_t LEN[] = {2,2,2,2,3,3,4,0};
     wint_t get_value_and_forward() {
-// In case of invalid UTF8, return '?'
+// In case of invalid utf8, return '?'
       char current_char = *m_it_next;
       ++m_it_next;
       if ((unsigned char)current_char < 128) return current_char; // optimize for ascii chars
@@ -1544,9 +1544,27 @@ template<typename T, std::enable_if_t<sizeof(T) == 16, bool> = true>
     }
 // =======================
 // appendStringEscaped
-    cToSvConcat &appendStringEscapedAndCorrectNonUTF8(cSv text) {
-// Escapes strings as required for the shell, Json and JavaScript string literals in html pages
+    cToSvConcat &appendAsEscapedUtf8String(cSv text) {
 // !!! the result is enclosed in unescaped " !!!!!!!!!!!!!
+      concat('"');
+      appendStringEscapedAndCorrectNonUtf8(text);
+      concat('"');
+      return *this;
+    }
+    cToSvConcat &appendStringEscapedAndCorrectNonUtf8(cSv text) {
+// Escapes string as required for Json
+// quotation mark (U+0022) and reverse solidus (U+005C) are escaped as \" and "\\"
+// "linefeed" followed by "carriage return" results in single "linefeed" and is escaped as \n
+// "carriage return" followed by "linefeed" results in single "linefeed" and is escaped as \n
+// "linefeed"                               results in        "linefeed" and is escaped as \n
+// "carriage return"                        results in        "linefeed" and is escaped as \n
+// "horizonal tab" is escaped as \t
+// all other control characters U+0000 to U+001F are replaced with space ' '
+//
+// invalid utf8 chars are replaced with the replacement character U+FFFD
+//
+// Same escapes can be used for the shell and JavaScript string literals in html pages
+// but make sure to use "" to enclose the string! ' is not escaped!
 
 /*
  * see https://www.json.org/json-en.html -> string:
@@ -1556,39 +1574,47 @@ template<typename T, std::enable_if_t<sizeof(T) == 16, bool> = true>
  *
  * Escape sequences:
  *   quotation mark "", reverse solidus \, solidus /, backspace b, formfeed f, linefeed n, carriage return r, horizonal tab t
+ * see also https://stackoverflow.com/questions/7724448/simple-json-string-escape-for-c
 */
-// Other control characters and non-utf8 are replaced with the Replacement character U+FFFD
-// see also https://stackoverflow.com/questions/7724448/simple-json-string-escape-for-c
-
-      concat('"');
       size_t i = 0;                 // number of not yet appended chars
       const char* notAppended = text.data();  // position of the first character which is not yet appended
       for (cSv::size_type pos = 0; pos < text.length(); ++pos) {
-        if ((unsigned char)text[pos] <= '\"') {
-          switch(text[pos]) {
-            case '\"': append(notAppended, i); append("\\"); notAppended += i; i = 1; break;
-            case '\n': append(notAppended, i); append("\\n"); notAppended += i + 1; i = 0; break;
-            case '\r': append(notAppended, i); append("\\r"); notAppended += i + 1; i = 0; break;
-            case '\t': append(notAppended, i); append("\\t"); notAppended += i + 1; i = 0; break;
-            case ' ':
-            case '!':
-              ++i; break;  // just append these characters, no encoding
-            default:  // replace control characters with the Replacement character
-              append(notAppended, i); append("\xEF\xBF\xBD"); notAppended += i + 1; i = 0; break;
-            }
+        unsigned char c = (unsigned char)text[pos];
+        if ((c >= ' ') & (c <= 127) & (c != '\"') & (c != '\\')) {
+          ++i; // just append these characters, no encoding
           continue;
         }
-        if ((unsigned char)text[pos] <= 127) {
-          if (text[pos]  == '\\') {
-            append(notAppended, i); append("\\"); notAppended += i; i = 1; // this results in appending two backslashs
+        if ((c == '\"') | (c == '\\')) {
+          append(notAppended, i); concat('\\'); notAppended += i; i = 1; // insert \ before these chars
+          continue;
+        }
+        if (c < ' ') {
+// control characters U+0000 to U+001F:
+          if (c == '\n') {
+            append(notAppended, i); append("\\n"); notAppended += i + 1; i = 0;
+            if (pos + 1 < text.length() && text[pos+1] == '\r') {
+// ignore \r following a \n
+              ++pos;
+              ++notAppended;
+            }
+          } else if (c == '\r') {
+            append(notAppended, i); append("\\n"); notAppended += i + 1; i = 0; //  \r -> \n
+            if (pos + 1 < text.length() && text[pos+1] == '\n') {
+// \r\n -> \n
+              ++pos;
+              ++notAppended;
+            }
+          } else if (c == '\t') {
+            append(notAppended, i); append("\\t"); notAppended += i + 1; i = 0;
           } else {
-            ++i; // just append these characters, no encoding
+// replace control characters with space
+            append(notAppended, i); concat(' '); notAppended += i + 1; i = 0; break;
           }
           continue;
         }
         int l = utf8CodepointIsValid(text, pos);
         if (l == 0) {
-          // invalid UTF8, replace with the Replacement character
+// invalid utf8, replace with the Replacement character
           append(notAppended, i); append("\xEF\xBF\xBD"); notAppended += i + 1; i = 0;
         } else {
           i += l;
@@ -1596,7 +1622,6 @@ template<typename T, std::enable_if_t<sizeof(T) == 16, bool> = true>
         }
       }
       append(notAppended, i);
-      concat('"');
       return *this;
     }
 // =======================
@@ -1646,28 +1671,28 @@ template<typename T, std::enable_if_t<sizeof(T) == 16, bool> = true>
     cToSvConcat &appendJsonTag(cSv tag) {
 // "<$tag$>":
       appendJsonComma();
-      appendStringEscapedAndCorrectNonUTF8(tag) << ":";
+      appendAsEscapedUtf8String(tag) << ":";
       return *this;
     }
     cToSvConcat &appendJsonTag(cSv tag, cSv value) {
 // "<$tag$>": "<$value$>"
       appendJsonComma();
-      appendStringEscapedAndCorrectNonUTF8(tag) << ": ";
-      appendStringEscapedAndCorrectNonUTF8(value);
+      appendAsEscapedUtf8String(tag) << ": ";
+      appendAsEscapedUtf8String(value);
       return *this;
     }
 template<typename T, std::enable_if_t<std::is_integral_v<T> && !std::is_same_v<T, bool>, bool> = true>
     cToSvConcat &appendJsonTag(cSv tag, T value) {
 // "<$tag$>": <$value$>
       appendJsonComma();
-      appendStringEscapedAndCorrectNonUTF8(tag) << ": " << value;
+      appendAsEscapedUtf8String(tag) << ": " << value;
       return *this;
     }
 template<typename T, std::enable_if_t<std::is_same_v<T, bool>, bool> = true>
     cToSvConcat &appendJsonTag(cSv tag, T value) {
 // "<$tag$>": value?"true":"false"
       appendJsonComma();
-      appendStringEscapedAndCorrectNonUTF8(tag) << ": " << (value?"true":"false");
+      appendAsEscapedUtf8String(tag) << ": " << (value?"true":"false");
       return *this;
     }
 
@@ -1801,10 +1826,10 @@ class cToSvReplace: public cToSvConcat<N> {
     }
 };
 template<std::size_t N = 255>
-class cToSvStringEscapedAndCorrectNonUTF8: public cToSvConcat<N> {
+class cToSvAsEscapedUtf8String: public cToSvConcat<N> {
   public:
-    cToSvStringEscapedAndCorrectNonUTF8(cSv text) {
-      this->appendStringEscapedAndCorrectNonUTF8(text);
+    cToSvAsEscapedUtf8String(cSv text) {
+      this->appendAsEscapedUtf8String(text);
     }
 };
 
@@ -1908,7 +1933,7 @@ inline int stringAppendAllASCIICharacters(std::string &target, const char *str) 
   return i;
 }
 inline void stringAppendRemoveControlCharacters(std::string &target, const char *str) {
-// we replace control characters with " " and invalid UTF8 with "?"
+// we replace control characters with " " and invalid utf8 with "?"
 // and remove trailing whitespace
   for(;;) {
     str += stringAppendAllASCIICharacters(target, str);

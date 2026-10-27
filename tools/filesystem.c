@@ -78,7 +78,7 @@ void DeleteAll(cStr dirname) {
 }
 
 bool CheckDownloadAccessDenied(cSv df) {
-// return true if df contains an XML file, indication AccessDenied
+// return true if df contains an XML file, indicating AccessDenied
 // return false, otherwise
   if (df.length() < 50) return false;
 // the server responded something. Try to parse the response
@@ -114,7 +114,7 @@ bool DownloadImg(cCurl *curl, cStr url, cStr localPath) {
     struct stat buffer;
     if (stat(localPath.c_str(), &buffer) != 0) buffer.st_size = 0;
     cToSvFileN<50> df(localPath);  // read max 50 bytes
-    isyslog("tvscraper: ERROR download file, url: \"%s\" local path: \"%s\", file size: %zu, content \"%s\"", url.c_str(), localPath.c_str(), (size_t)buffer.st_size, df.c_str() );
+    isyslog2("ERROR download file failed, url: \"", url, "\" local path: \"", localPath, "\", file size: ", buffer.st_size, " content \"", trim(cSv(df).substr(0, 50)), "\"");
   } else isyslog("tvscraper: ERROR download file, url: \"%s\" local path: \"%s\", error: \"%s\", err_code: %i", url.c_str(), localPath.c_str() , error.c_str(), err_code );
   remove(localPath);
   return false;
