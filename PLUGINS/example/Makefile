@@ -42,11 +42,12 @@ all: $(SOFILE)
 
 
 $(SOFILE): $(OBJS)
+	mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(LDFLAGS) -shared $(OBJS) $(LIBS) -o $@
 
 install: $(SOFILE)
 	mkdir -p "$(DESTDIR)$(PLGDEST)"
-	install -D $(SOFILE) $(DESTDIR)$(PLGDEST)/$(SOFILE)
+	install -D $(SOFILE) $(DESTDIR)$(PLGDEST)/$(notdir $(SOFILE))
 
 
 clean:

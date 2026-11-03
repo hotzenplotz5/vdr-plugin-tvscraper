@@ -4,8 +4,10 @@ ifeq ($(VDRROOTDIR),)
 VDRROOTDIR := /usr
 endif
 
-ifdef LCLBLD
-PLGDEST = $(RESDIR)/plugins/$(PLUGIN)/lib
-else
+ifeq ($(LCLBLD),)
 PLGDEST ?= $(VDRROOTDIR)/lib/tvscraper/plugins
+LCLBLD ?=
+else
+PLGDEST = $(RESDIR)/plugins/$(PLUGIN)/lib
+LCLBLD = 1
 endif

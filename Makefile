@@ -140,8 +140,8 @@ install-conf:
 	@mkdir -p $(DESTDIR)$(PLGCONFDIR)
 	@if [ ! -f $(DESTDIR)$(PLGCONFDIR)/override.conf ]; then cp conf/override.conf $(DESTDIR)$(PLGCONFDIR); fi;
 	@mkdir -p $(DESTDIR)$(RESDIR)/plugins/$(PLUGIN)
-	@cp -a conf/networks.json $(DESTDIR)$(RESDIR)/plugins/$(PLUGIN)/
-	@cp -a conf/override_tvs.conf $(DESTDIR)$(RESDIR)/plugins/$(PLUGIN)/
+	@cp -a resources/networks.json $(DESTDIR)$(RESDIR)/plugins/$(PLUGIN)/
+	@cp -a resources/override_tvs.conf $(DESTDIR)$(RESDIR)/plugins/$(PLUGIN)/
 
 install: install-lib install-i18n install-conf install-plugins
 

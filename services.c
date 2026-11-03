@@ -297,13 +297,16 @@ bool cScraperVideoImp::has_changed(const cRecording *recording, int &runtime) {
     esyslog("tvscraper: ERROR calling vdr service interface cScraperVideo_v01::has_changed, recording missing");
     return false;
   }
-  if (m_recordingID != recording->Id()) {
-    if (m_recordingID == -1)
-      esyslog("tvscraper: ERROR calling vdr service interface cScraperVideo_v01::has_changed, but this was not created with a recording %s", recording->Name() );
-    else
-      esyslog("tvscraper: ERROR calling vdr service interface cScraperVideo_v01::has_changed, but this was not created with a different recording %s", recording->Name() );
+  if (m_recordingID == -1) {
+    esyslog("tvscraper: ERROR calling vdr service interface cScraperVideo_v01::has_changed, but this was not created with a recording %s", recording->Name() );
     return false;
   }
+#ifdef STABLERECORDINGIDS
+  if (m_recordingID != recording->Id()) {
+    esyslog("tvscraper: ERROR calling vdr service interface cScraperVideo_v01::has_changed, but this was created with a different recording %s", recording->Name() );
+    return false;
+  }
+#endif
   m_runtime = -2;
   m_duration_deviation = -4;
   int l_movie_tv_id, l_season_number, l_episode_number;
