@@ -28,7 +28,7 @@ LIBS += $(shell $(PKG_CONFIG) --libs libcurl)
 
 DEFINES += -DPLGDIR='"$(PLGDEST)"'
 
-SOFILE = libtvscraper-example2.so
+SOFILE = $(TVSCRAPER_SRC)/resources/lib/libtvscraper-example2.so
 OBJS = example2.o
 
 all: $(SOFILE)

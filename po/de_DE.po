@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: vdr-tvscrapper 0.0.1\n"
 "Report-Msgid-Bugs-To: <see README>\n"
-"POT-Creation-Date: 2026-04-25 14:02+0200\n"
+"POT-Creation-Date: 2026-10-27 15:42+0100\n"
 "PO-Revision-Date: 2013-08-20 08:27+0200\n"
 "Last-Translator: Stefan Braun <louis.braun@gmx.de>\n"
 "Language-Team:\n"
@@ -14,29 +14,38 @@ msgstr ""
 msgid "Name in external database:"
 msgstr "Name in externer Datenbank:"
 
+msgid "from EPG"
+msgstr ""
+
+msgid "SD"
+msgstr "SD"
+
+msgid "HD"
+msgstr "HD"
+
+msgid "UHD"
+msgstr "UHD"
+
+msgid "don't scrap"
+msgstr "nicht scrapen"
+
+msgid "scrap"
+msgstr "scrapen"
+
 msgid "Channels used only in recordings"
 msgstr "Kanäle die nur in Aufzeichnungen verwendet werden"
 
-msgid "Configure channels to be scraped"
-msgstr "Kanäle zum scrapen festlegen"
-
-msgid "System language"
-msgstr "Systemsprache"
-
-msgid "Number of additional languages"
-msgstr "Zahl zusätzlicher Sprachen"
-
-msgid "Additional language"
-msgstr "Zusätzliche Sprache"
+msgid "default"
+msgstr ""
 
 msgid "Set language for each channel"
 msgstr "Sprache für jeden Kanal festlegen"
 
+msgid "Configure channels to be scraped"
+msgstr "Kanäle zum scrapen festlegen"
+
 msgid "HD channels"
 msgstr "HD Kanäle"
-
-msgid "Create timers to improve and complement recordings"
-msgstr "Timer anlegen um Aufzeichnungen zu verbessern und zu ergänzen"
 
 msgid "Recording folders to improve"
 msgstr "Verzeichnisse der Aufzeichnungen, die verbessert werden sollen"
@@ -50,29 +59,23 @@ msgstr "Scrapen des Video Verzeichnisses starten"
 msgid "Trigger EPG scraping"
 msgstr "EPG Scraping starten"
 
+msgid "System language"
+msgstr "Systemsprache"
+
+msgid "Number of additional languages"
+msgstr "Zahl zusätzlicher Sprachen"
+
+msgid "Additional language"
+msgstr "Zusätzliche Sprache"
+
+msgid "Create timers to improve and complement recordings"
+msgstr "Timer anlegen um Aufzeichnungen zu verbessern und zu ergänzen"
+
 msgid "Write episode to EPG"
 msgstr "Episode in das EPG schreiben"
 
 msgid "Enable Debug Logging"
 msgstr "Debug Logging aktivieren"
-
-msgid "don't scrap"
-msgstr "nicht scrapen"
-
-msgid "scrap"
-msgstr "scrapen"
-
-msgid "SD"
-msgstr "SD"
-
-msgid "HD"
-msgstr "HD"
-
-msgid "UHD"
-msgstr "UHD"
-
-msgid "Select language for channels"
-msgstr "Sprache für Kanäle auswählen"
 
 msgid "Create timers for missing episodes of this TV show?"
 msgstr "Timer für fehlende Folgen der Serie anlegen?"
@@ -99,6 +102,9 @@ msgstr "Nummer der Staffel:"
 
 msgid "Episode Number:"
 msgstr "Nummer der Episode:"
+
+#~ msgid "Select language for channels"
+#~ msgstr "Sprache für Kanäle auswählen"
 
 #~ msgid "improve"
 #~ msgstr "Verbessern von"

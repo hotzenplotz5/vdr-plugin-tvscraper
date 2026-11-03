@@ -125,13 +125,13 @@ $(SOFILE): $(OBJS)
 
 plugins:
 	@find $(PLGSRCDIR) -maxdepth 1 -type d -name "[a-z0-9]*" -exec \
-      $(MAKE) VDRDIR="$(VDRDIR)" PLGDEST="$(PLGDEST)" DESTDIR="$(DESTDIR)" \-\-no-print-directory -C {} \;
+      $(MAKE) VDRDIR="$(VDRDIR)" LCLBLD="$(LCLBLD)" PLGDEST="$(PLGDEST)" DESTDIR="$(DESTDIR)" \-\-no-print-directory -C {} \;
 clean-plugins:
 	@find $(PLGSRCDIR) -maxdepth 1 -type d -name "[a-z0-9]*" -exec \
       $(MAKE) \-\-no-print-directory -C {} clean \;
 install-plugins: plugins
 	@find $(PLGSRCDIR) -maxdepth 1 -type d -name "[a-z0-9]*" -exec \
-      $(MAKE) \-\-no-print-directory -C {} install \;
+      $(MAKE) PLGDEST="$(PLGDEST)" DESTDIR="$(DESTDIR)" \-\-no-print-directory -C {} install \;
 
 install-lib: $(SOFILE)
 	install -D $^ $(DESTDIR)$(LIBDIR)/$^.$(APIVERSION)
@@ -156,3 +156,4 @@ dist: $(I18Npo) clean
 clean: clean-plugins
 	@-rm -f $(PODIR)/*.mo $(PODIR)/*.pot
 	@-rm -f $(OBJS) $(DEPFILE) *.so *.tgz core* *~
+	@-rm -f resources/lib/*

@@ -30,7 +30,7 @@ LIBS += $(shell $(PKG_CONFIG) --libs gumbo)
 
 DEFINES += -DPLGDIR='"$(PLGDEST)"'
 
-SOFILE = libtvscraper-example.so
+SOFILE = $(TVSCRAPER_SRC)/resources/lib/libtvscraper-example.so
 OBJS = example.o
 
 all: $(SOFILE)

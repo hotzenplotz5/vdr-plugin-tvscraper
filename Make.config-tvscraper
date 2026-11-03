@@ -4,4 +4,8 @@ ifeq ($(VDRROOTDIR),)
 VDRROOTDIR := /usr
 endif
 
+ifdef LCLBLD
+PLGDEST = $(RESDIR)/plugins/$(PLUGIN)/lib
+else
 PLGDEST ?= $(VDRROOTDIR)/lib/tvscraper/plugins
+endif
