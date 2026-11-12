@@ -43,7 +43,7 @@ class cTVScraperWorker: public cThread {
     bool backup_requested = true;
     cOverRides *overrides;
     int initSleep;
-    time_t lastScrapeRecordings = 0;
+    cStateKey m_recordingsStateKey;
     cTVScraperDB *db;
     cMovieDBScraper *moviedbScraper;
     cTVDBScraper *tvdbScraper;

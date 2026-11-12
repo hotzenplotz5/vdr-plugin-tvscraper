@@ -95,7 +95,6 @@ private:
   void readEpgsearch() const;   // must only be called in read_ext_data()
   void readTsFileTimestamps() const; // must only be called in read_ext_data()
   bool isTsTimestampReasonable(time_t tsTimestamp) const;
-  bool recordingLengthIsChanging() const;
   int DurationInSecMarks(void) { return m_durationInSecMarks?m_durationInSecMarks:DurationInSecMarks_int(); }
   int DurationInSecMarks_int(void);
   int durationDeviationVps(int s_runtime) const;

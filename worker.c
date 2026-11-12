@@ -425,27 +425,25 @@ void writeTimerInfo(const cTimer *timer, const char *pathName) {
 void cTVScraperWorker::ScrapChangedRecordings() {
 // scrape new recordings (not yet scraped)
 // and clear runtime & duration deviation for changed recordings (length_in_seconds missmatch)
-  if (lastScrapeRecordings + 60 > time(NULL)) return;  // not more often than every 1 mins
-  lastScrapeRecordings = time(NULL);
+  const cRecordings *Recordings = cRecordings::GetRecordingsRead(m_recordingsStateKey);
+  if (!Recordings) return;  // no changes
   std::vector<std::string> recordingFileNames; // recordings we have to scrape
-  {
-    LOCK_RECORDINGS_READ;
-    for (const cRecording *rec = Recordings->First(); rec; rec = Recordings->Next(rec)) {
-      if (!rec->FileName() || overrides->IgnorePath(rec->FileName())) continue;
+  for (const cRecording *rec = Recordings->First(); rec; rec = Recordings->Next(rec)) {
+    if (overrides->IgnorePath(rec->FileName())) continue;
 // get currently found movie/series
-      int season_number;
-      int lengthInSeconds = db->GetLengthInSeconds(rec, season_number);
+    int season_number;
+    int lengthInSeconds = db->GetLengthInSeconds(rec, season_number);
 // -3 -> no entry in db   -> scrape
 // -2 -> never checked / assigned
 // -1 -> not known by VDR
-      if (lengthInSeconds == -3 || season_number == -102) recordingFileNames.push_back(rec->FileName());
-      else if (lengthInSeconds != rec->LengthInSeconds()) {
-        db->ClearRuntimeDurationDeviation(rec);
+    if (lengthInSeconds == -3 || season_number == -102) recordingFileNames.push_back(rec->FileName());
+    else if (lengthInSeconds != rec->LengthInSeconds()) {
+      db->ClearRuntimeDurationDeviation(rec);
 // we update lengthInSeconds in db directly in ClearRuntimeDurationDeviation
 // Note: Might not be required. We could check this before DurationDeviation is used (?)
-      }
     }
   }
+  m_recordingsStateKey.Remove();
   ScrapRecordings(recordingFileNames);
 }
 
@@ -469,12 +467,12 @@ void cTVScraperWorker::ScrapRecordings(const std::vector<std::string> &recording
 // -> copy EPG information
         const cEvent *event = recording->Info()->GetEvent();  // this event is locked with the recording
         epgImagePath.set(event->EventID(), event->StartTime(), recording->Info()->ChannelID(), false);
-// note: getExistingEpgImagePath allways return an non-empty path
         if (db->SetRecording(recording)  != 0) {
 // return 2 if the movieTv assigned to the event was not yet assigned to the recording, but it is done now
           movieOrTv = cMovieOrTv::getMovieOrTv(db, recording);
           if (movieOrTv) movieOrTv_fromEpg = true;
         }
+        dsyslog3("epgImagePath \"", epgImagePath, "\", recordingImagePath \"", recordingImagePath, "\" movieOrTv_fromEpg = ", movieOrTv_fromEpg?"true":"false");
       }
 
       if (!movieOrTv) movieOrTv = ScrapRecording(recording);
@@ -619,6 +617,8 @@ void cTVScraperWorker::Action(void) {
     if (!Running() ) break;
     for (int i = 0; i < m_epgImageDownloadIterations; ++i) {
       m_epg_images.downloadOne();
+      if (!Running() ) break;
+      ScrapChangedRecordings();
       if (!waitMs(m_epgImageDownloadSleep*1000)) break;
     }
   }

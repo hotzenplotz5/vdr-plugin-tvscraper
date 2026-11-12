@@ -479,7 +479,7 @@ for thetvdb:
     sql << "channel_id nvarchar(255), ";
     sql << "valid_till integer, ";
     sql << "runtime integer, ";       // see runtime in recordings2
-                                      // but: runtime is writen when the event entry is created, and never changes
+                                      // but: runtime is written when the event entry is created, and never changes
     sql << "movie_tv_id integer, ";   // movie if season_number == -100. Otherwisse, tv
     sql << "season_number integer, ";
     sql << "episode_number integer";
@@ -499,7 +499,7 @@ for thetvdb:
                                           // and we scrape again ...
                                           // -1 -> VDR was not able to determine this number
                                           // -2 -> Never checked
-    sql << "runtime integer, ";  // cache of runtime in ext. database of movie_tv_id / season_number / episode_number
+    sql << "runtime integer, ";  // in minutes. Cache of runtime in ext. database of movie_tv_id / season_number / episode_number
                                  // if there is no runtime in ext. db for this episode, we check for a list of
                                  // runtimes for movie_tv_id in ext. database and select which does best match runtime of recording
                                  // not written when the recordings2 is created, but when data is requested
@@ -1153,7 +1153,7 @@ bool cTVScraperDB::GetMovieTvID(const cRecording *recording, int &movie_tv_id, i
           }
         }
       } else {
-        dsyslog("tvscraper: DEBUG cannot get runtime for recording %s as this recording is still changeing", recording->Name());
+//      dsyslog("tvscraper: DEBUG cannot get runtime for recording %s as this recording is still changeing", recording->Name());
       }
     }
     if (runtime) *runtime = l_runtime;

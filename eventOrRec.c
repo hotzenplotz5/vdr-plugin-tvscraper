@@ -1,6 +1,5 @@
 #include "eventOrRec.h"
 #include <dirent.h>
-#define TIMERRECFILE      "/.timer"
 
 csEventOrRecording::csEventOrRecording(const cEvent *event):
   m_event(event),
@@ -242,22 +241,12 @@ for time_t: s_time_t_not_available -> no data available
      m_event->Duration(), m_recording->LengthInSeconds() );
 }
 
-bool csRecording::recordingLengthIsChanging() const {
-  int use = m_recording->IsInUse();
-  if (((use & ruDst     ) == ruDst)      |
-      ((use & ruPending ) == ruPending)  |
-      ((use & ruCanceled) == ruCanceled) ) return true;
-
-  struct stat buffer;
-  return stat(cToSvConcat(m_recording->FileName(), TIMERRECFILE).c_str(), &buffer) == 0;
-}
-
 int csRecording::DurationRange(int &durationInMinLow, int &durationInMinHigh) {
 //  0 : data available
 // -1 : currently no data available, but should be available later (recording length unknown as recording is ongoing or destination of cut/copy/move
 // -2 : no data available
-  if (recordingLengthIsChanging() ) return -1;
-  if (!m_recording->FileName() || !m_recording->LengthInSeconds() ) return -2;
+  if (recording_length_is_changing(m_recording) ) return -1;
+  if (!m_recording->LengthInSeconds() ) return -2;
 
   int durationInSec = -4;
   if (IsEdited() ) durationInSec = m_recording->LengthInSeconds();
@@ -705,9 +694,9 @@ int csRecording::durationDeviationTimestamps(int deviation) const {
 int csRecording::durationDeviation(int s_runtime) const {
 // return deviation between actual recording length, and planned duration (timer / vps)
 // return -1 if no information is available
-  if (!m_recording || !m_recording->FileName() || !m_recording->Info() || !m_recording->Info()->GetEvent() ) return -1;
+  if (!m_recording) return -1;
   if (IsEdited() ) return 0;  // we assume, who ever edited the recording checked for completeness
-  if (recordingLengthIsChanging() ) return -1;  // still recording => incomplete, this check is useless
+  if (recording_length_is_changing(m_recording) ) return -1;  // still recording => incomplete, this check is useless
   if (m_debug) dsyslog("tvscraper DEBUG: csRecording::durationDeviation 1, s_runtime %d", s_runtime);
   read_ext_data();
   if (m_vps_used) return durationDeviationTimestamps(durationDeviationVps(s_runtime));

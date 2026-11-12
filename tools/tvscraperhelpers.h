@@ -10,6 +10,7 @@
 #include <iostream>
 #include <chrono>
 #include "stringhelpers.h"
+#define TIMERRECFILE      "/.timer"
 
 #define CV_VA_NUM_ARGS_HELPER(_1, _2, _3, _4, _5, _6, _7, _8, _9, _10, N, ...)    N
 #define CV_VA_NUM_ARGS(...)      CV_VA_NUM_ARGS_HELPER(__VA_ARGS__, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0)
@@ -616,6 +617,16 @@ time_t roundMinutes(time_t t) {
   if (result > t || result + 59 < t)
     dsyslog3("t = ", t, " result = ", result);
   return result;
+}
+inline bool recording_length_is_changing(const cRecording *recording) {
+  int use = recording->IsInUse();
+  if (((use & ruTimer   ) == ruTimer)    |
+      ((use & ruDst     ) == ruDst)      |
+      ((use & ruPending ) == ruPending)  |
+      ((use & ruCanceled) == ruCanceled) ) return true;
+
+  struct stat buffer;
+  return stat(cToSvConcat(recording->FileName(), TIMERRECFILE).c_str(), &buffer) == 0;
 }
 
 #endif // __TVSCRAPERHELPERS_H

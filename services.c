@@ -45,6 +45,7 @@ class cScraperVideoImp: public cScraperVideo_v01 {
 // new methods in cScraperVideo_v01:
     bool has_changed(const cRecording *recording, int &runtime);
   private:
+    bool has_changed_epg_image_exists(const cRecording *recording);
     cTvMedia getEpgImage(bool fullPath);
     tChannelID m_channelID;
     const cLanguage *m_language = nullptr;
@@ -53,6 +54,8 @@ class cScraperVideoImp: public cScraperVideo_v01 {
     cTVScraperDB *m_db;
     int m_duration_deviation = -4; // -4: not checked
     int m_runtime = -2;  // runtime of episode / movie. Most reliable. -2: not checked. -1, 0: checked, but not available
+    bool m_epg_image_exists = false;
+    bool m_recording_length_is_changing = false;
     cMovieOrTv *m_movieOrTv = nullptr;
     bool isEpisodeIdentified();
 };
@@ -76,6 +79,8 @@ cScraperVideoImp::cScraperVideoImp(const cEvent *event, const cRecording *record
     m_recordingID = recording->Id();
     m_channelID = recording->Info()->ChannelID();
     m_language = config.Languages().GetLanguage(recording);
+    m_epg_image_exists = FileExistsImg(getRecordingImagePath(recording));
+    m_recording_length_is_changing = recording_length_is_changing(recording);
   }
 }
 cScraperVideoImp::~cScraperVideoImp() {
@@ -131,10 +136,11 @@ int cScraperVideoImp::getDurationDeviation() {
 
 // note: m_runtime <=0 is considered as no runtime information by sRecording->durationDeviation(m_runtime)
   m_duration_deviation = sRecording.durationDeviation(m_runtime);
-  if (m_duration_deviation >= 0) m_db->SetDurationDeviation(recording, m_duration_deviation);
-  else m_duration_deviation = 0;
-
-  return m_duration_deviation;
+  if (m_duration_deviation >= 0) {
+    m_db->SetDurationDeviation(recording, m_duration_deviation);
+    return m_duration_deviation;
+  }
+  return 0;
 }
 
 bool orientationsIncludesLandscape(cOrientationsInt imageOrientations) {
@@ -292,6 +298,16 @@ bool cScraperVideoImp::getEpisode(std::string *name, std::string *overview, int 
   if (runtime) *runtime = m_runtime>0?m_runtime:0;
   return true;
 }
+bool cScraperVideoImp::has_changed_epg_image_exists(const cRecording *recording) {
+  // this check requires file system access (-> slow)
+  // check this only if the recording was still changing, last time we checked ...
+  if (!m_recording_length_is_changing) return false;
+  m_recording_length_is_changing = recording_length_is_changing(recording);
+  if (m_epg_image_exists) return false;
+  m_epg_image_exists = FileExistsImg(getRecordingImagePath(recording));
+  if (m_epg_image_exists) dsyslog3("recording name \"", recording->Name(), "\"");
+  return m_epg_image_exists;
+}
 bool cScraperVideoImp::has_changed(const cRecording *recording, int &runtime) {
   if (!recording) {
     esyslog("tvscraper: ERROR calling vdr service interface cScraperVideo_v01::has_changed, recording missing");
@@ -312,26 +328,29 @@ bool cScraperVideoImp::has_changed(const cRecording *recording, int &runtime) {
   int l_movie_tv_id, l_season_number, l_episode_number;
   if (!m_db->GetMovieTvID(recording, l_movie_tv_id, l_season_number, l_episode_number, &m_runtime, &m_duration_deviation)) {
     if (m_duration_deviation == -2) m_duration_deviation = 0;
-    if (!m_movieOrTv) return false;   // there is nothing assigned, and this did not change
+    if (!m_movieOrTv) return has_changed_epg_image_exists(recording);
     delete m_movieOrTv;
     m_movieOrTv = nullptr;
     runtime = 0;
+    dsyslog3("was found, not found any more, recording \"", recording->Name(), "\"");
     return true;
   }
   if (m_duration_deviation == -2) m_duration_deviation = 0;
   runtime = m_runtime>0?m_runtime:0;
   if (l_season_number == -100) {
 // movie
-    if (m_movieOrTv && l_movie_tv_id == m_movieOrTv->dbID()) return false; // nothing changed
+    if (m_movieOrTv && l_movie_tv_id == m_movieOrTv->dbID()) return has_changed_epg_image_exists(recording);
     if (m_movieOrTv) delete m_movieOrTv;
     m_movieOrTv = new cMovieMoviedb(m_db, l_movie_tv_id);
+    dsyslog3("movie ", l_movie_tv_id, " was found, prev. not found or other ID, recording \"", recording->Name(), "\"");
     return true;
   }
 // series
   if (m_movieOrTv && l_movie_tv_id == m_movieOrTv->dbID() &&
-      l_season_number == m_movieOrTv->getSeason() && l_episode_number == m_movieOrTv->getEpisode() ) return false; // nothing changed
+      l_season_number == m_movieOrTv->getSeason() && l_episode_number == m_movieOrTv->getEpisode() ) return has_changed_epg_image_exists(recording);
   if (m_movieOrTv) delete m_movieOrTv;
   if (l_movie_tv_id > 0) m_movieOrTv = new cTvMoviedb(m_db, l_movie_tv_id, l_season_number, l_episode_number);
         else             m_movieOrTv = new cTvTvdb(m_db,   -l_movie_tv_id, l_season_number, l_episode_number);
+  dsyslog3("series ", l_movie_tv_id, " season ", l_season_number, " episode ", l_episode_number, " was found, prev. not found or other ID, recording \"", recording->Name(), "\"");
   return true;
 }

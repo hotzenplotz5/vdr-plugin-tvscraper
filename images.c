@@ -121,9 +121,8 @@ eOrientation cOrientationsInt::pop() {
 }
 
 std::string getRecordingImagePath(const cRecording *recording) {
-  if (!recording || !recording->Info()) return "";
+  if (!recording) return "";
   const cEvent *event = recording->Info()->GetEvent();
-  if (!event) return "";
   return std::string(cToSvConcat(config.GetBaseDirRecordings(), event->StartTime(), "_", recording->Info()->ChannelID(), "_", event->EventID(), ".jpg"));
 }
 
