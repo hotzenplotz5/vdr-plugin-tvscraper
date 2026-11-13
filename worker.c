@@ -12,6 +12,7 @@ cTVScraperWorker::cTVScraperWorker(cTVScraperDB *db, cOverRides *overrides):
     startLoop = true;
     scanVideoDir = false;
     manualScan = false;
+    m_force_check_recordings = false;
     this->db = db;
     this->overrides = overrides;
     moviedbScraper = NULL;
@@ -60,9 +61,11 @@ void cTVScraperWorker::InitVideoDirScan(const char *filename) {
     else channelIDs.concat(recording->Name());
     db->exec("DELETE FROM recordings2 WHERE event_id = ? and event_start_time = ? AND (recording_start_time is NULL OR recording_start_time = ?) and channel_id = ?",
       event->EventID(), event->StartTime()?event->StartTime():recording->Start(), recording->Start(), channelIDs);
+    m_force_check_recordings = true;
   } else {
     isyslog("tvscraper: start scraping all recordings");
     db->exec("DELETE FROM recordings2");
+    m_force_check_recordings = true;
   }
 }
 
@@ -422,11 +425,9 @@ void writeTimerInfo(const cTimer *timer, const char *pathName) {
   jsonWriteFile(document, filename);
 }
 
-void cTVScraperWorker::ScrapChangedRecordings() {
-// scrape new recordings (not yet scraped)
+std::vector<std::string> cTVScraperWorker::GetChangedRecordings(const cRecordings *Recordings) {
+// get new recordings (not yet scraped)
 // and clear runtime & duration deviation for changed recordings (length_in_seconds missmatch)
-  const cRecordings *Recordings = cRecordings::GetRecordingsRead(m_recordingsStateKey);
-  if (!Recordings) return;  // no changes
   std::vector<std::string> recordingFileNames; // recordings we have to scrape
   for (const cRecording *rec = Recordings->First(); rec; rec = Recordings->Next(rec)) {
     if (overrides->IgnorePath(rec->FileName())) continue;
@@ -443,7 +444,21 @@ void cTVScraperWorker::ScrapChangedRecordings() {
 // Note: Might not be required. We could check this before DurationDeviation is used (?)
     }
   }
-  m_recordingsStateKey.Remove();
+  return recordingFileNames;
+}
+void cTVScraperWorker::ScrapChangedRecordings() {
+// scrape new recordings (not yet scraped)
+  std::vector<std::string> recordingFileNames;
+  if (m_force_check_recordings) {
+    m_force_check_recordings = false;
+    LOCK_RECORDINGS_READ;
+    recordingFileNames = GetChangedRecordings(Recordings);
+  } else {
+    const cRecordings *Recordings = cRecordings::GetRecordingsRead(m_recordingsStateKey);
+    if (!Recordings) return;  // no changes
+    recordingFileNames = GetChangedRecordings(Recordings);
+    m_recordingsStateKey.Remove();
+  }
   ScrapRecordings(recordingFileNames);
 }
 

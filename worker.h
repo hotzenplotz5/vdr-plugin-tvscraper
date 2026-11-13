@@ -51,6 +51,7 @@ class cTVScraperWorker: public cThread {
     cMovieDbTvScraper *m_movieDbTvScraper;
     cTvDbTvScraper *m_tvDbTvScraper;
     cStateKey schedulesStateKey;
+    bool m_force_check_recordings;
     map<tChannelID, set<tEventID>*> lastEvents;
 
     bool ConnectScrapers(void);
@@ -58,6 +59,7 @@ class cTVScraperWorker: public cThread {
     void CheckRunningTimers();
     bool ScrapEPG(void);
     cMovieOrTv *ScrapRecording(const cRecording *recording);
+    std::vector<std::string> GetChangedRecordings(const cRecordings *Recordings);
     void ScrapChangedRecordings();
     void ScrapRecordings(const std::vector<std::string> &recordingFileNames);
     bool StartScrapping(bool &fullScan);
