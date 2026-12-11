@@ -281,10 +281,12 @@ bool cScraperVideoImp::getEpisode(std::string *name, std::string *overview, int 
        m_movieOrTv->dbID(), m_movieOrTv->getSeason(), m_movieOrTv->getEpisode());
     int episode_id;
     if (!stmt_s_e.readRow(episode_id, absoluteNumber, firstAired, voteAverage, voteCount, overview, imdbId) ) return false;
-    cSql stmt_name(m_db, "SELECT episode_name FROM tv_s_e_name2 WHERE episode_id = ? AND language_id = ?", episode_id, langInt);
-    if (!stmt_name.readRow(name) ) {
-      cSql stmt_name2(m_db, "SELECT episode_name FROM tv_s_e_name2 WHERE episode_id = ?", episode_id);
-      if (!stmt_name2.readRow(name) ) *name = "no name found";
+    if (name) {
+      cSql stmt_name(m_db, "SELECT episode_name FROM tv_s_e_name2 WHERE episode_id = ? AND language_id = ?", episode_id, langInt);
+      if (!stmt_name.readRow(name) ) {
+        cSql stmt_name2(m_db, "SELECT episode_name FROM tv_s_e_name2 WHERE episode_id = ?", episode_id);
+        if (!stmt_name2.readRow(name) ) *name = "no name found";
+      }
     }
   } else {
     cSql stmt(m_db,

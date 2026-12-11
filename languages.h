@@ -436,4 +436,49 @@ inline const cLanguage *cLanguages::GetLanguage(const cRecording *recording) con
 #endif
   return GetDefaultLanguage();
 }
+inline int update_recordings_language(const cLanguages &Languages) {
+  int num_changed = 0;
+  LOCK_CHANNELS_READ;
+  LOCK_RECORDINGS_WRITE;
+  Recordings->SetExplicitModify();
+  for (cRecording *rec = Recordings->First(); rec; rec = Recordings->Next(rec))
+    if (rec->Info()->GetEvent()->Language()[0] == 0) {
+      // a recording with unknown language
+      tChannelID channel_id = rec->Info()->ChannelID();
+      if (!channel_id.Valid()) {
+        if (cSv(rec->Info()->ChannelName()) == cSv() )
+          dsyslog3("channel id invalid, recording rec->Name() \"", rec->Name(), "\" no channel name");
+        else if (cSv(rec->Info()->ChannelName()) == "vdr-transcode")
+          dsyslog3("channel id invalid, recording rec->Name() \"", rec->Name(), "\" channel name = vdr-transcode");
+        else
+          isyslog3("channel id invalid, recording rec->Name() \"", rec->Name(), "\" rec->Info()->ChannelName() \"", rec->Info()->ChannelName(), "\"");
+        continue;
+      }
+      const cLanguage *language = Languages.GetLanguageFromSetup(channel_id);
+      if (!language) {
+        const cChannel *channel = Channels->GetByChannelID(channel_id, true, true);
+        if (!channel) {
+          isyslog3("channel not found, recording rec->Name() \"", rec->Name(), "\" rec->Info()->ChannelName() \"", rec->Info()->ChannelName(), "\" channel id: \"", *channel_id.ToString(), "\"");
+          continue;
+        }
+        if (cSv(rec->Info()->ChannelName()) != cSv(channel->Name()))
+          if (cSv(rec->Info()->ChannelName()) != "Disney Channel" || cSv(channel->Name()) != "DISNEY TV") {
+          isyslog3("rec->Info()->ChannelName() \"", rec->Info()->ChannelName(), "\" != channel->Name() \"", channel->Name(), "\", rec->Name() \"", rec->Name(), "\" channel id: \"", *channel_id.ToString(), "\"");
+          continue;
+        }
+        language = Languages.GetLanguageFromEPG(channel_id);
+      }
+      if (!language) {
+        isyslog3("language not found rec->Info()->ChannelName() \"", rec->Info()->ChannelName(), "\" rec->Name() \"", rec->Name(), "\" channel id: \"", *channel_id.ToString(), "\"");
+        continue;
+      }
+      isyslog3("set language of recording rec->Name() \"", rec->Name(), "\" to \"", language->Iso(), "\"");
+      cEvent *event = const_cast<cEvent *>(rec->Info()->GetEvent());
+      event->SetLanguage(language->Iso() );
+      rec->WriteInfo();
+      ++num_changed;
+  }
+  if (num_changed > 0) Recordings->SetModified();
+  return num_changed;
+}
 #endif //__TVSCRAPER_LANGUAGES_H

@@ -372,7 +372,7 @@ int cSearchEventOrRec::ScrapFindAndStore(sMovieOrTv &movieOrTv) {
       movieOrTv.season = -100;
       movieOrTv.episode = 0;
       movieOrTv.episodeSearchWithShorttext = 0;
-      if (config.enableDebug) esyslog("tvscraper: movie \"%.*s\" successfully scraped, id %i", static_cast<int>(m_movieSearchString.length()), m_movieSearchString.data(), searchResults[0].id() );
+      if (config.enableDebug) isyslog("tvscraper: movie \"%.*s\" successfully scraped, id %i", static_cast<int>(m_movieSearchString.length()), m_movieSearchString.data(), searchResults[0].id() );
       m_db->InsertCache(m_movieSearchString_with_p, m_sEventOrRecording, movieOrTv, m_baseNameEquShortText);
     } else if (sType == scrapSeries) {
 // search episode
@@ -382,7 +382,7 @@ int cSearchEventOrRec::ScrapFindAndStore(sMovieOrTv &movieOrTv) {
 /* Set TV shows to similar:
 * If 2 or more different TV shows (== differnt IDs in database) have similare names
 * (e.g. Doctor Who can be Doctor Who (2005) or Doctor Who (2023) or ...)
-* and one of then is found with cached data, it might be the wrong one.
+* and one of them is found with cached data, it might be the wrong one.
 * We can still find the correct TV show using the episode in short text or in m_episodeName_ext_epg_provider
 *
 * If a TV show is identified in cache, we loop over all similar TV shows,
@@ -413,7 +413,7 @@ int cSearchEventOrRec::ScrapFindAndStore(sMovieOrTv &movieOrTv) {
 
       if (config.enableDebug) {
         if (m_matchPurpose == eMatchPurpose::regexTitleShortTextChannel_seasonNumberEpisodeNumber) {
-          esyslog2(searchResults[0].id() > 0?"":"TV", "tv \"", foundName, "\", successfully scraped, id ", movieOrTv.id, ", season ", movieOrTv.season, ", episode ", movieOrTv.episode, ". Searched episode with regexTitleShortTextChannel_seasonNumberEpisodeNumber");
+          isyslog2(searchResults[0].id() > 0?"":"TV", "tv \"", foundName, "\", successfully scraped, id ", movieOrTv.id, ", season ", movieOrTv.season, ", episode ", movieOrTv.episode, ". Searched episode with regexTitleShortTextChannel_seasonNumberEpisodeNumber");
         } else {
           cSv episodeSearchString = m_baseNameEquShortText?m_episodeName:m_sEventOrRecording->EpisodeSearchString();
           cToSvConcat episodeSearchStrings;
@@ -422,14 +422,14 @@ int cSearchEventOrRec::ScrapFindAndStore(sMovieOrTv &movieOrTv) {
             episodeSearchStrings.concat('"', episodeSearchString, '"');
             if (!m_episodeName_ext_epg_provider.empty() ) episodeSearchStrings.concat(" and with \"", m_episodeName_ext_epg_provider, "\"");
             if (!episodeSearchString_delim.empty() ) episodeSearchStrings.concat(" and with \"", episodeSearchString_delim, "\"");
-            esyslog2(searchResults[0].id() > 0?"":"TV", "tv \"", foundName, "\", successfully scraped, id ", movieOrTv.id, ". No episode found. Searched episode with ", episodeSearchStrings);
+            isyslog2(searchResults[0].id() > 0?"":"TV", "tv \"", foundName, "\", successfully scraped, id ", movieOrTv.id, ". No episode found. Searched episode with ", episodeSearchStrings);
           } else {
 // episode found
             if (episodeSearchString_delim.empty() ) {
               episodeSearchStrings.concat('"', episodeSearchString, '"');
               if (!m_episodeName_ext_epg_provider.empty() ) episodeSearchStrings.concat(" and with \"", m_episodeName_ext_epg_provider, "\"");
             } else episodeSearchStrings.concat('"', episodeSearchString_delim, '"');
-            esyslog2(searchResults[0].id() > 0?"":"TV", "tv \"", foundName, "\", successfully scraped, id ", movieOrTv.id, ", season ", movieOrTv.season, ", episode ", movieOrTv.episode, ". Searched episode with ", episodeSearchStrings);
+            isyslog2(searchResults[0].id() > 0?"":"TV", "tv \"", foundName, "\", successfully scraped, id ", movieOrTv.id, ", season ", movieOrTv.season, ", episode ", movieOrTv.episode, ". Searched episode with ", episodeSearchStrings);
           }
         }
       }

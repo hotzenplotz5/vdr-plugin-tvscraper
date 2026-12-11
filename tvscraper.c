@@ -695,6 +695,15 @@ const char **cPluginTvscraper::SVDRPHelpPages(void) {
     "CRDD <recording>\n"
     "    Clear cached runtime and duration deviation for this recording.\n"
     "    Use full path name to the recording directory, including the video directory and the actual '*.rec'.",
+    "UPRL\n"
+    "    Only for VDR versions >= 2.7.9.\n"
+    "    Set language of recordings without an explicit language to the language of the recording's channel.\n"
+    "    Note: use this command some minutes after VDR startet. Reason: It takes some time for\n"
+    "          recordings and channel languages to become available.\n"
+    "          You can repeat later if required.\n"
+    "    Increase VDRs log level to 3 to see changes done and reasons why a language for\n"
+    "    a recording was not found in syslog\n"
+    "    Alternate command: UpdateRecordingsLanguage.\n",
     NULL
     };
   return HelpPages;
@@ -760,6 +769,14 @@ cString cPluginTvscraper::SVDRPCommand(const char *Command, const char *Option, 
     }
     ReplyCode = 550;
     return cString("Option missing");
+  }
+  if ((strcasecmp(Command, "UPRL") == 0) || (strcasecmp(Command, "UpdateRecordingsLanguage") == 0)) {
+#if VDRVERSNUM >= 20709
+    int num_changed = update_recordings_language(config.Languages());
+    return cString::sprintf("Language of %i recordings was updated", num_changed);
+#else
+    return cString("Nothing done, this feature requires VDR >= 2.7.9");
+#endif
   }
   return NULL;
 }

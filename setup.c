@@ -117,8 +117,12 @@ cSetupChannels::cSetupChannels():
   {
     LOCK_RECORDINGS_READ;
     for (const cRecording *rec = Recordings->First(); rec; rec = Recordings->Next(rec))
-      if (rec->Info() && rec->Info()->ChannelName() && !(rec->Info()->ChannelID() == tChannelID()) ) {
+      if (rec->Info()->ChannelName() && !(rec->Info()->ChannelID() == tChannelID()) ) {
         if (!is_in_list(rec->Info()->ChannelID()) ) {
+#if VDRVERSNUM >= 20709
+// do not add channel if there is an explicit language for the recording
+          if (rec->Info()->GetEvent()->Language()[0]) continue;
+#endif
           m_setup_channels.emplace_back(rec, m_channel_number_width);
           m_sorted_channels.insert(rec->Info()->ChannelID());
           m_max_channel_name_length = std::max(m_max_channel_name_length, (unsigned)strlen(rec->Info()->ChannelName() ));
