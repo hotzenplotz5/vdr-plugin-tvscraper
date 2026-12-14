@@ -76,3 +76,13 @@ including a source write between steps, abort rollback, and busy exhaustion.
 Before sending upstream: check the latest Codeberg HEAD, validate the
 clean patch build and compare under controlled concurrent activity.
 No upstream submission yet.
+
+## Separate diagnostic overlay
+
+For local field testing, apply contrib/upstream/0002-local-diagnostics.patch
+only after 0001-sqlite-backup.patch. This optional overlay restores the
+BACKUP_PERF and EVENT_LOOKUP_PERF instrumentation directly in tvscraperdb.c;
+no helper header. It is not part of the upstream proposal. Build the clean
+variant first, then the instrumented variant from the same source. The
+existing perf1 field measurements remain attributed to f95a1d8. The new
+variants require a separate package build and runtime verification.

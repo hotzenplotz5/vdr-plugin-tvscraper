@@ -11,7 +11,7 @@ jobs:
         run: |
           tmp=$(mktemp -d)
           git show 5807bfb46734ad6ccf70f30ba3ea1443ca5014b3:tvscraperdb.c > "$tmp/tvscraperdb.c"
-          (cd "$tmp" && git apply --check "$GITHUB_WORKSPACE/contrib/upstream/0001-sqlite-backup.patch")
+          (cd "$tmp" && git apply "$GITHUB_WORKSPACE/contrib/upstream/0001-sqlite-backup.patch" && git apply --check "$GITHUB_WORKSPACE/contrib/upstream/0002-local-diagnostics.patch")
       - run: sudo apt-get update && sudo apt-get install -y g++ libsqlite3-dev
       - run: g++ -std=c++17 -Wall -Wextra -Werror -pthread tests/backup_test.cpp -lsqlite3 -o /tmp/tvscraper-backup-test
       - run: /tmp/tvscraper-backup-test
