@@ -5,6 +5,8 @@
 #include <stdarg.h>
 #include <filesystem>
 #include "tvscraperdb.h"
+#include "backup_steps.h"
+#include <chrono>
 #include "services.h"
 #include "rapidjson/pointer.h"
 #include <inttypes.h>
@@ -151,8 +153,20 @@ bool cTVScraperDB::Connect(void) {
 }
 
 int cTVScraperDB::BackupToDisc(void) {
-  int rc = SQLITE_OK;
-  if (inMem) rc = LoadOrSaveDb(db, dbPathPhys.c_str(), true);
+  if (!inMem) return SQLITE_OK;
+  // The live FULLMUTEX connection serves synchronous VDR service reads.
+  // Never hold its connection mutex while flushing the persistent backup.
+  sqlite3 *source = nullptr;
+  int rc = tvscraper::OpenBackupSource(dbPathMem.c_str(), &source);
+  if (rc == SQLITE_OK) rc = LoadOrSaveDb(source, dbPathPhys.c_str(), true);
+  else esyslog("tvscraper: cannot open backup source, rc=%d", rc);
+  if (source) {
+    const int closeRc = sqlite3_close(source);
+    if (closeRc != SQLITE_OK) {
+      esyslog("tvscraper: cannot close backup source, rc=%d", closeRc);
+      if (rc == SQLITE_OK) rc = closeRc;
+    }
+  }
   return rc;
 }
 
@@ -180,13 +194,21 @@ int cTVScraperDB::LoadOrSaveDb(sqlite3 *pInMemory, const char *zFilename, int is
         pTo   = (isSave ? pFile     : pInMemory);
         pBackup = sqlite3_backup_init(pTo, "main", pFrom, "main");
         if( pBackup ){
-            int rc_s = sqlite3_backup_step(pBackup, -1);
+            tvscraper::BackupStats stats;
+            const auto started = std::chrono::steady_clock::now();
+            int rc_s = tvscraper::StepBackup(pBackup, isSave != 0, stats);
+            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - started).count();
+            if (isSave)
+              isyslog("tvscraper: BACKUP_PERF elapsed_ms=%lld max_step_us=%lld steps=%u busy_retries=%u rc=%d",
+                  static_cast<long long>(elapsed), stats.maxStepUs, stats.steps, stats.busyRetries, rc_s);
             if (rc_s != SQLITE_DONE) write_backup_error("sqlite3_backup_step", zFilename, rc_s, pTo);
             rc = sqlite3_backup_finish(pBackup);
             if (rc != SQLITE_OK) write_backup_error("sqlite3_backup_finish", zFilename, rc, pTo);
             else if (rc_s != SQLITE_DONE) rc = rc_s;
         } else {
-          write_backup_error("sqlite3_backup_init", zFilename, sqlite3_errcode(pTo), pTo);
+          rc = sqlite3_errcode(pTo);
+          write_backup_error("sqlite3_backup_init", zFilename, rc, pTo);
         }
     } else {
       write_backup_error("opening database", zFilename, rc, pFile);
@@ -1223,10 +1245,25 @@ bool cTVScraperDB::ClearRuntimeDurationDeviation(const cRecording *recording) co
 
 bool cTVScraperDB::GetMovieTvID(const cEvent *event, int &movie_tv_id, int &season_number, int &episode_number, int *runtime) const {
   if (!event) return false;
-  cUseStmt stmt(m_select_event, event->EventID(), cDbChannelId(event) );
-  if (!m_select_event.readRow() ) return false;
-  if (runtime) *runtime = m_select_event.getInt(3);
-  return m_select_event.readRow(movie_tv_id, season_number, episode_number);
+  using Clock = std::chrono::steady_clock;
+  const auto started = Clock::now();
+  auto acquired = started;
+  bool found = false;
+  {
+    cUseStmt stmt(m_select_event);
+    acquired = Clock::now();
+    m_select_event.resetBindStep(event->EventID(), cDbChannelId(event));
+    if (m_select_event.readRow()) {
+      if (runtime) *runtime = m_select_event.getInt(3);
+      found = m_select_event.readRow(movie_tv_id, season_number, episode_number);
+    }
+  }
+  const auto waitUs = std::chrono::duration_cast<std::chrono::microseconds>(acquired-started).count();
+  const auto queryUs = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-acquired).count();
+  if (waitUs+queryUs >= 50000)
+    isyslog("tvscraper: EVENT_LOOKUP_PERF mutex_wait_us=%lld query_and_reset_us=%lld found=%d",
+      static_cast<long long>(waitUs), static_cast<long long>(queryUs), int(found));
+  return found;
 }
 
 std::string cTVScraperDB::GetEpisodeName(int tvID, int seasonNumber, int episodeNumber) const {

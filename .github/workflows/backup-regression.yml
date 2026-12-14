@@ -1,0 +1,10 @@
+name: TVScraper backup regression
+on: [push, pull_request]
+jobs:
+  sqlite-backup:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y g++ libsqlite3-dev
+      - run: g++ -std=c++17 -Wall -Wextra -Werror -pthread tests/backup_test.cpp -lsqlite3 -o /tmp/tvscraper-backup-test
+      - run: /tmp/tvscraper-backup-test
