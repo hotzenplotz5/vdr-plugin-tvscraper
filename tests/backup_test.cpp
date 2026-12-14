@@ -57,6 +57,45 @@ int main() {
     assert(rc == SQLITE_DONE && stats.steps > 1 && concurrentReads > 0);
     assert(sqlite3_backup_finish(backup) == SQLITE_OK);
     assert(count(target) == 8192);
+
+    // Force a write from a different connection between backup steps.
+    // SQLite must restart the copy as needed and include the committed row.
+    backup = sqlite3_backup_init(target, "main", source, "main");
+    assert(backup);
+    assert(sqlite3_backup_step(backup, 128) == SQLITE_OK);
+    exec(live, "INSERT INTO events VALUES(8193, zeroblob(4096));");
+    tvscraper::BackupStats writeStats;
+    assert(tvscraper::StepBackup(backup, true, writeStats) == SQLITE_DONE);
+    assert(sqlite3_backup_finish(backup) == SQLITE_OK);
+    assert(count(target) == 8193);
+    std::cout << "BACKUP_SOURCE_WRITE PASS\n";
+
+    // Aborting a partially copied backup must leave the previous
+    // persistent database intact, not publish a partial replacement.
+    exec(live, "INSERT INTO events VALUES(8194, zeroblob(4096));");
+    backup = sqlite3_backup_init(target, "main", source, "main");
+    assert(backup);
+    assert(sqlite3_backup_step(backup, 128) == SQLITE_OK);
+    assert(sqlite3_backup_finish(backup) == SQLITE_OK);
+    assert(count(target) == 8193);
+    std::cout << "BACKUP_ABORT_ROLLBACK PASS\n";
+
+    // A competing exclusive source transaction must exhaust the bounded
+    // retry budget rather than silently report a completed backup.
+    backup = sqlite3_backup_init(target, "main", source, "main");
+    assert(backup);
+    exec(live, "BEGIN EXCLUSIVE;");
+    tvscraper::BackupStats busyStats;
+    const int busyRc = tvscraper::StepBackup(backup, true, busyStats);
+    assert(busyRc == SQLITE_BUSY || busyRc == SQLITE_LOCKED);
+    assert(busyStats.busyRetries == 100);
+    assert(busyStats.steps == 101);
+    const int finishRc = sqlite3_backup_finish(backup);
+    assert(finishRc == SQLITE_OK || finishRc == busyRc);
+    exec(live, "ROLLBACK;");
+    assert(count(target) == 8193);
+    std::cout << "BACKUP_BUSY_ROLLBACK PASS\n";
+
     sqlite3_stmt *integrity = nullptr;
     assert(sqlite3_prepare_v2(target, "PRAGMA integrity_check", -1, &integrity, nullptr) == SQLITE_OK);
     assert(sqlite3_step(integrity) == SQLITE_ROW);
