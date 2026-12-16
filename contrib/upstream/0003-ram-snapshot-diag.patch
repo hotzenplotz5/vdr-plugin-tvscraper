@@ -1,0 +1,156 @@
+diff --git a/tvscraperdb.c b/tvscraperdb.c
+--- a/tvscraperdb.c
++++ b/tvscraperdb.c
+@@ -5,4 +5,5 @@
+ #include <stdarg.h>
+ #include <filesystem>
++#include <chrono>
+ #include "tvscraperdb.h"
+ #include "services.h"
+@@ -151,9 +152,66 @@
+ }
+ 
+-int cTVScraperDB::BackupToDisc(void) {
+-  int rc = SQLITE_OK;
+-  if (inMem) rc = LoadOrSaveDb(db, dbPathPhys.c_str(), true);
+-  return rc;
+-}
++// Copy to a private RAM database first. Keep the application lock only
++// for the snapshot, never for writes to the persistent database.
++int cTVScraperDB::BackupToDisc(void) {
++  if (!inMem) return SQLITE_OK;
++  using Clock = std::chrono::steady_clock;
++  const auto started = Clock::now();
++  auto acquired = started;
++  auto copied = started;
++  int pages = 0, pageSize = 0;
++  sqlite3 *snapshot = nullptr;
++  int rc = sqlite3_open_v2(":memory:", &snapshot,
++      SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nullptr);
++  if (rc == SQLITE_OK) {
++    {
++      cLockDB lock(this);
++      acquired = Clock::now();
++      // An in-memory backup destination must have the source's page size.
++      sqlite3_stmt *stmt = nullptr;
++      rc = sqlite3_prepare_v2(db, "PRAGMA main.page_size", -1, &stmt, nullptr);
++      if (rc == SQLITE_OK) {
++        rc = sqlite3_step(stmt);
++        if (rc == SQLITE_ROW) {
++          pageSize = sqlite3_column_int(stmt, 0);
++          rc = pageSize > 0 ? SQLITE_OK : SQLITE_ERROR;
++        } else if (rc == SQLITE_DONE) rc = SQLITE_ERROR;
++      }
++      const int finalizeRc = sqlite3_finalize(stmt);
++      if (rc == SQLITE_OK) rc = finalizeRc;
++      if (rc == SQLITE_OK) {
++        const std::string pragma = "PRAGMA main.page_size=" + std::to_string(pageSize);
++        rc = sqlite3_exec(snapshot, pragma.c_str(), nullptr, nullptr, nullptr);
++      }
++      if (rc == SQLITE_OK) {
++        sqlite3_backup *backup = sqlite3_backup_init(snapshot, "main", db, "main");
++        if (backup) {
++          const int stepRc = sqlite3_backup_step(backup, -1);
++          pages = sqlite3_backup_pagecount(backup);
++          const int finishRc = sqlite3_backup_finish(backup);
++          rc = finishRc != SQLITE_OK ? finishRc :
++               (stepRc == SQLITE_DONE ? SQLITE_OK : (stepRc == SQLITE_OK ? SQLITE_ERROR : stepRc));
++        } else rc = sqlite3_errcode(snapshot);
++      }
++      copied = Clock::now();
++    }
++  }
++  const auto waitUs = std::chrono::duration_cast<std::chrono::microseconds>(acquired-started).count();
++  const auto copyUs = std::chrono::duration_cast<std::chrono::microseconds>(copied-acquired).count();
++  isyslog("tvscraper: SNAPSHOT_PERF mutex_wait_us=%lld copy_us=%lld pages=%d page_size=%d rc=%d",
++      static_cast<long long>(waitUs), static_cast<long long>(copyUs), pages, pageSize, rc);
++  // No fallback to a live-connection disk backup: preserve the old backup
++  // if the snapshot fails (including SQLITE_NOMEM).
++  if (rc == SQLITE_OK) rc = LoadOrSaveDb(snapshot, dbPathPhys.c_str(), true);
++  else esyslog("tvscraper: ERROR creating RAM snapshot, rc=%d", rc);
++  if (snapshot) {
++    const int closeRc = sqlite3_close(snapshot);
++    if (closeRc != SQLITE_OK) {
++      esyslog("tvscraper: ERROR closing RAM snapshot, rc=%d", closeRc);
++      if (rc == SQLITE_OK) rc = closeRc;
++    }
++  }
++  return rc;
++}
+ 
+ void write_backup_error(const char *context, const char *filename, int rc, sqlite3 *db = nullptr) {
+@@ -164,5 +222,5 @@
+ int cTVScraperDB::LoadOrSaveDb(sqlite3 *pInMemory, const char *zFilename, int isSave) {
+     int rc;                   /* Function return code */
+-    sqlite3 *pFile;           /* Database connection opened on zFilename */
++    sqlite3 *pFile = nullptr;           /* Database connection opened on zFilename */
+     sqlite3_backup *pBackup;  /* Backup object used to copy data */
+     sqlite3 *pTo;             /* Database to copy to (pFile or pInMemory) */
+@@ -181,17 +239,27 @@
+         pBackup = sqlite3_backup_init(pTo, "main", pFrom, "main");
+         if( pBackup ){
+-            int rc_s = sqlite3_backup_step(pBackup, -1);
++            const auto started = std::chrono::steady_clock::now();
++            int rc_s = sqlite3_backup_step(pBackup, -1);
++            const auto us = std::chrono::duration_cast<std::chrono::microseconds>(
++                std::chrono::steady_clock::now()-started).count();
++            if (isSave)
++              isyslog("tvscraper: BACKUP_PERF elapsed_ms=%lld max_step_us=%lld steps=1 busy_retries=0 rc=%d",
++                  static_cast<long long>(us/1000), static_cast<long long>(us), rc_s);
+             if (rc_s != SQLITE_DONE) write_backup_error("sqlite3_backup_step", zFilename, rc_s, pTo);
+             rc = sqlite3_backup_finish(pBackup);
+             if (rc != SQLITE_OK) write_backup_error("sqlite3_backup_finish", zFilename, rc, pTo);
+-            else if (rc_s != SQLITE_DONE) rc = rc_s;
+-        } else {
+-          write_backup_error("sqlite3_backup_init", zFilename, sqlite3_errcode(pTo), pTo);
++            else if (rc_s != SQLITE_DONE) rc = rc_s == SQLITE_OK ? SQLITE_ERROR : rc_s;
++        } else {
++          rc = sqlite3_errcode(pTo);
++          write_backup_error("sqlite3_backup_init", zFilename, rc, pTo);
+         }
+     } else {
+       write_backup_error("opening database", zFilename, rc, pFile);
+     }
+-    int rc_c = sqlite3_close(pFile);
+-    if (rc_c != SQLITE_OK) write_backup_error("closing database", zFilename, rc_c, pFile);
++    int rc_c = pFile ? sqlite3_close(pFile) : SQLITE_OK;
++    if (rc_c != SQLITE_OK) {
++      write_backup_error("closing database", zFilename, rc_c, pFile);
++      if (rc == SQLITE_OK) rc = rc_c;
++    }
+     isyslog("tvscraper: access to %s finished, rc = %d", zFilename, rc);
+     return rc;
+@@ -1222,11 +1290,26 @@
+ }
+ 
+-bool cTVScraperDB::GetMovieTvID(const cEvent *event, int &movie_tv_id, int &season_number, int &episode_number, int *runtime) const {
+-  if (!event) return false;
+-  cUseStmt stmt(m_select_event, event->EventID(), cDbChannelId(event) );
+-  if (!m_select_event.readRow() ) return false;
+-  if (runtime) *runtime = m_select_event.getInt(3);
+-  return m_select_event.readRow(movie_tv_id, season_number, episode_number);
+-}
++bool cTVScraperDB::GetMovieTvID(const cEvent *event, int &movie_tv_id, int &season_number, int &episode_number, int *runtime) const {
++  if (!event) return false;
++  using Clock = std::chrono::steady_clock;
++  const auto started = Clock::now();
++  auto acquired = started;
++  bool found = false;
++  {
++    cUseStmt stmt(m_select_event);
++    acquired = Clock::now();
++    m_select_event.resetBindStep(event->EventID(), cDbChannelId(event));
++    if (m_select_event.readRow()) {
++      if (runtime) *runtime = m_select_event.getInt(3);
++      found = m_select_event.readRow(movie_tv_id, season_number, episode_number);
++    }
++  }
++  const auto waitUs = std::chrono::duration_cast<std::chrono::microseconds>(acquired-started).count();
++  const auto queryUs = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-acquired).count();
++  if (waitUs+queryUs >= 50000)
++    isyslog("tvscraper: EVENT_LOOKUP_PERF mutex_wait_us=%lld query_and_reset_us=%lld found=%d",
++      static_cast<long long>(waitUs), static_cast<long long>(queryUs), int(found));
++  return found;
++}
+ 
+ std::string cTVScraperDB::GetEpisodeName(int tvID, int seasonNumber, int episodeNumber) const {
