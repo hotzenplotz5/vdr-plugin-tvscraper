@@ -86,3 +86,74 @@ no helper header. It is not part of the upstream proposal. Build the clean
 variant first, then the instrumented variant from the same source. The
 existing perf1 field measurements remain attributed to f95a1d8. The new
 variants require a separate package build and runtime verification.
+
+## Field observation: 2026-12-16, perf2+diag
+
+The supplied journal for 2026-12-14 23:20:48 through 2026-12-16 16:32:31
+contains 72 SQLITE_DONE step results, 31769 steps, zero backup-step busy
+retries, mean step-loop duration 7309 ms, max 29466 ms, max individual
+step 3604.248 ms. Several VDR processes/boots are represented. The latest
+persistent copy passed SQLite 3.46.1 integrity_check. This is not a
+verification of each historical backup's finish rc. There were 159 logged
+slow event lookups, four >=1 s, max application mutex wait 3729.706 ms.
+Actual recordings2 runtime updates failed with SQLITE_BUSY during several
+backup windows; backup-step retry counts do not measure writer failures.
+The persistent database lives on a Kingston SATA SSD (/dev/sda2, ext4),
+not NVMe; the source is tmpfs. Database size approximately 212 MiB.
+
+## Alternative RAM snapshot: local yaVDR benchmark, 2026-12-16
+
+The user ran tests/backup_benchmark.cpp at c2048bc on the actual yaVDR
+hardware, SQLite 3.46.1, rollback journal, 221822976-byte synthetic DB.
+15 of 16 trials completed; the final A trial was interrupted. Each B/C/D
+strategy ran four trials, with nominal write intervals 100 and 10 ms and
+reversed strategy order. A ran three. DONE plus finish=0 means success.
+D (and two B trials) stopped at the test-only incremental deadline,
+not a production timeout. A passing integrity check after abort verifies
+the previous copy, not a new successful backup.
+
+| Strategy | Success | Failed writes | Max read latency (ms) |
+|---|---:|---:|---:|
+| A original | 3/3 | 0 | 6020.74 |
+| B separate incremental | 2/4 | 25 | 1002.13 |
+| C private RAM snapshot | 4/4 | 0 | 645.252 |
+| D altered writer retry policy | 0/4 | 1 | 1.23917 |
+
+C snapshot times 633.205–645.414 ms, no write retries, integrity ok and no
+mismatched pairs in all four trials. In C's longest trial disk copy alone
+took 15150.1 ms while max read latency was 632.459 ms. These are synthetic
+measurements on the actual hardware, not production plugin latency.
+The reader/writer workload is closed-loop, so operation counts differ
+under blocking. The result supports testing C in the real plugin.
+
+## perf3+diag candidate: private RAM snapshot
+
+Apply contrib/upstream/0003-ram-snapshot-diag.patch ALONE against the
+original 5807bfb source, NOT on top of 0001/0002 or the perf1 fork code.
+The older patches remain unchanged for comparison. No runtime source on
+the fork's master branch is switched by adding this standalone candidate.
+
+The existing cLockDB protects page-size selection and a single-step
+SQLite backup from the live FULLMUTEX connection to a fresh private
+:memory: database. Release the application lock before opening/writing the
+persistent destination; keep the existing SQLite backup transaction and
+startup restore. A snapshot error returns failure without touching the
+persistent backup; no silent fallback to the slow live-to-disk path.
+Additional memory is roughly the DB size plus SQLite allocation overhead;
+under low memory the snapshot may fail or system memory pressure may
+increase. No memory-dependent automatic strategy or schema/API changes.
+Worker calls already run sequentially in the existing worker. No new
+thread, service, package dependency, or configuration option.
+
+SNAPSHOT_PERF logs lock acquisition interval (includes opening the empty
+snapshot), copy time under the application lock, pages, page size and
+final snapshot rc. BACKUP_PERF logs the disk phase, step rc; existing
+access-finished rc logs final status. EVENT_LOOKUP_PERF remains. Regression
+CI applies the exact patch to the imported baseline and compiles its
+BackupToDisc/LoadOrSaveDb methods with a small SQLite test fixture. It
+checks differing page sizes, post-snapshot writes, destination lock failure,
+source transaction failure, previous-copy preservation, and integrity.
+This is not a full VDR package build. Next: build/install perf3+diag using
+existing Debian packaging, retain perf2+diag rollback, observe actual
+recording/EPG/OSD activity, errors, memory and backup latency. No upstream
+submission before real-system confirmation.
