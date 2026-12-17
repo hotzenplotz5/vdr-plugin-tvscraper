@@ -255,3 +255,19 @@ methods with SQLite. The real VDR menu, full plugin build and field
 observation of this new optional variant are separate from CI.
 The currently installed perf3+diag and the mirrored upstream/master
 branch are not changed. No upstream submission yet.
+
+### Local full plugin build, 2026-12-17
+
+The user applied 0005 from fork revision a0f6e62 to the exact upstream
+ef99b6f archive in /home/yavdr/tvscraper-optional.pgOh2L/source.
+Both git apply --check and git apply succeeded. As unprivileged user
+yavdr, make -j2 libvdr-tvscraper.so compiled and linked the complete
+main plugin against VDR 2.8.4, libcurl 8.18.0 and SQLite 3.46.1
+(C++17, -O3, -Wall). The supplied build output contains no compiler
+warnings or errors. msgfmt -c compiled po/de_DE.po successfully.
+The resulting shared library is 12 MiB (rounded ls output).
+CI run 50144584651 passed the exact extracted backup-method regression
+and RAM policy checks. This local build is additional evidence, not a
+Debian package build or real runtime/menu test of 0005. Nothing was
+installed: perf3+diag remained installed and VDR active. The earlier
+35 successful field backups apply to perf3+diag, not to 0005.
