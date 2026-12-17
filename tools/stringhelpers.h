@@ -16,7 +16,7 @@
 #define __STRINGHELPERS_H
 
 #if !defined test_stringhelpers
-#include "vdr/tools.h"
+#include <vdr/tools.h>
 #endif
 #include "to_chars10.h"
 #include <cstdarg>
@@ -1544,13 +1544,6 @@ template<typename T, std::enable_if_t<sizeof(T) == 16, bool> = true>
     }
 // =======================
 // appendStringEscaped
-    cToSvConcat &appendAsEscapedUtf8String(cSv text) {
-// !!! the result is enclosed in unescaped " !!!!!!!!!!!!!
-      concat('"');
-      appendStringEscapedAndCorrectNonUtf8(text);
-      concat('"');
-      return *this;
-    }
     cToSvConcat &appendStringEscapedAndCorrectNonUtf8(cSv text) {
 // Escapes string as required for Json
 // quotation mark (U+0022) and reverse solidus (U+005C) are escaped as \" and "\\"
@@ -1580,7 +1573,7 @@ template<typename T, std::enable_if_t<sizeof(T) == 16, bool> = true>
       const char* notAppended = text.data();  // position of the first character which is not yet appended
       for (cSv::size_type pos = 0; pos < text.length(); ++pos) {
         unsigned char c = (unsigned char)text[pos];
-        if ((c >= ' ') & (c <= 127) & (c != '\"') & (c != '\\')) {
+        if ((c >= ' ') & (c < 127) & (c != '\"') & (c != '\\')) {
           ++i; // just append these characters, no encoding
           continue;
         }
@@ -1588,27 +1581,27 @@ template<typename T, std::enable_if_t<sizeof(T) == 16, bool> = true>
           append(notAppended, i); concat('\\'); notAppended += i; i = 1; // insert \ before these chars
           continue;
         }
-        if (c < ' ') {
-// control characters U+0000 to U+001F:
+        if ((c < ' ') | (c == 127) )  {
+// control characters U+0000 to U+001F and U+007F:
+          append(notAppended, i); notAppended += i + 1; i = 0;
           if (c == '\n') {
-            append(notAppended, i); append("\\n"); notAppended += i + 1; i = 0;
+            append("\\n");
             if (pos + 1 < text.length() && text[pos+1] == '\r') {
 // ignore \r following a \n
               ++pos;
               ++notAppended;
             }
           } else if (c == '\r') {
-            append(notAppended, i); append("\\n"); notAppended += i + 1; i = 0; //  \r -> \n
+            append("\\n"); //  \r -> \n
             if (pos + 1 < text.length() && text[pos+1] == '\n') {
 // \r\n -> \n
               ++pos;
               ++notAppended;
             }
           } else if (c == '\t') {
-            append(notAppended, i); append("\\t"); notAppended += i + 1; i = 0;
+            append("\\t");
           } else {
-// replace control characters with space
-            append(notAppended, i); concat(' '); notAppended += i + 1; i = 0; break;
+            concat(' '); // replace other control characters with space
           }
           continue;
         }
@@ -1626,30 +1619,51 @@ template<typename T, std::enable_if_t<sizeof(T) == 16, bool> = true>
     }
 // =======================
 // appendUrlEscaped
-    cToSvConcat &appendUrlEscaped(cSv sv) {
-      const char* reserved = " !#$&'()*+,/:;=?@[]\"<>\n\r\t\\%";
-// in addition to the reserved URI characters as defined here https://en.wikipedia.org/wiki/Percent-encoding
-// also escape html characters \"<>\n\r so no additional html-escaping is required
-// \ is escaped for easy use in strings where \ has a special meaning
-      for (size_t pos = 0; pos < sv.length(); ++pos) {
-        char c = sv[pos];
-        if ((unsigned char)c < 128) {
-          if (strchr(reserved, c)) {
-            concat('%');
-            appendHex((unsigned char)c, 2);
-          } else if ((unsigned char)c < ' ' || c == 127) {
-            concat("%3F");  // replace control characters with encoded ?
-          } else
-            concat(c);
+    cToSvConcat &appendUrlEscaped(cSv text) {
+      /*
+   https://stackoverflow.com/questions/2322764/what-characters-must-be-escaped-in-an-http-query-string#31300627
+   RFC 3986 document, specifically Section 3.4 https://www.rfc-editor.org/rfc/rfc3986#section-3.4
+     Allowed are: in addition to all alphanumerics and percent encoded characters
+     / ? : @ - . _ ~ ! $ & ' ( ) * + , ; =
+   Of course, you may want to keep in mind that '=' and '&' usually have special significance within a query
+
+   -> encode %, +, = and & as they have special significance within a query
+   -> encode ' ', ", #, <, >, [, ], \, ^, `, {, }, | . And everythin >= 127 and <= 20
+
+   curl_easy_escape: All input characters that are not a-z, A-Z, 0-9, '-', '.', '_' or '~'
+   are converted to their "URL escaped" version (%NN where NN is a two-digit hexadecimal number)
+
+   encodeURIComponent: convert to utf8, and encode everything >= 127
+   converts more characters than required by standard
+
+   tntnet: see framework/common/urlescostream.cpp
+   tntnet only encodes <= 20 and >= 127 and %, +, =, &
+   */
+      size_t i = 0;                           // number of not yet appended chars
+      const char* notAppended = text.data();  // position of the first character which is not yet appended
+      for (cSv::size_type pos = 0; pos < text.length(); ++pos) {
+        unsigned char c = (unsigned char)text[pos];
+        if ((c > ' ') & (c < 127) & (c != '%') & (c != '+') & (c != '=') & (c != '&')) {
+          ++i; // just append these characters, no encoding
+          continue;
+        }
+        append(notAppended, i); notAppended += i+1; i = 0;
+        if ((c <= ' ') | (c == 127) )  {
+          if ((c == '\n') | (c == '\r') | (c == '\t') ) concat("%").appendHex(c);
+          else concat('+');   // replace all other control chars with space
+          continue;
+        }
+        int l = utf8CodepointIsValid(text, pos);
+        if (l == 0) {
+// invalid utf8, replace with the Replacement character
+          append("%EF%BF%BD");
         } else {
-          int l = utf8CodepointIsValid(sv, pos);
-          if (l == 0) concat("%3F"); // invalid utf (this is ? encoded)
-          else {
-            append(sv.data() + pos, l);
-            pos += l-1;
-          }
+          concat("%").appendHex(c);
+          for (int j = 1; j < l; ++j) concat("%").appendHex((unsigned char)text[++pos]);
+          notAppended += l-1;
         }
       }
+      append(notAppended, i);
       return *this;
     }
 // =======================
@@ -1670,29 +1684,29 @@ template<typename T, std::enable_if_t<sizeof(T) == 16, bool> = true>
     }
     cToSvConcat &appendJsonTag(cSv tag) {
 // "<$tag$>":
-      appendJsonComma();
-      appendAsEscapedUtf8String(tag) << ":";
+      appendJsonComma()<<'"';
+      appendStringEscapedAndCorrectNonUtf8(tag) << "\":";
       return *this;
     }
     cToSvConcat &appendJsonTag(cSv tag, cSv value) {
 // "<$tag$>": "<$value$>"
-      appendJsonComma();
-      appendAsEscapedUtf8String(tag) << ": ";
-      appendAsEscapedUtf8String(value);
+      appendJsonComma()<<'"';
+      appendStringEscapedAndCorrectNonUtf8(tag) << "\": \"";
+      appendStringEscapedAndCorrectNonUtf8(value) <<'"';
       return *this;
     }
 template<typename T, std::enable_if_t<std::is_integral_v<T> && !std::is_same_v<T, bool>, bool> = true>
     cToSvConcat &appendJsonTag(cSv tag, T value) {
 // "<$tag$>": <$value$>
-      appendJsonComma();
-      appendAsEscapedUtf8String(tag) << ": " << value;
+      appendJsonComma()<<'"';
+      appendStringEscapedAndCorrectNonUtf8(tag) << "\": " << value;
       return *this;
     }
 template<typename T, std::enable_if_t<std::is_same_v<T, bool>, bool> = true>
     cToSvConcat &appendJsonTag(cSv tag, T value) {
 // "<$tag$>": value?"true":"false"
-      appendJsonComma();
-      appendAsEscapedUtf8String(tag) << ": " << (value?"true":"false");
+      appendJsonComma()<<'"';
+      appendStringEscapedAndCorrectNonUtf8(tag) << "\": " << (value?"true":"false");
       return *this;
     }
 
@@ -1826,10 +1840,10 @@ class cToSvReplace: public cToSvConcat<N> {
     }
 };
 template<std::size_t N = 255>
-class cToSvAsEscapedUtf8String: public cToSvConcat<N> {
+class cToSvStringEscapedAndCorrectNonUtf8: public cToSvConcat<N> {
   public:
-    cToSvAsEscapedUtf8String(cSv text) {
-      this->appendAsEscapedUtf8String(text);
+    cToSvStringEscapedAndCorrectNonUtf8(cSv text) {
+      this->appendStringEscapedAndCorrectNonUtf8(text);
     }
 };
 
@@ -1887,14 +1901,14 @@ inline T lexical_cast(cSv sv, T returnOnError = T(), const char *context = nullp
 
 // unsigned integer
 template<class T, std::enable_if_t<std::is_unsigned_v<T>, bool> = true, std::enable_if_t<!std::is_same_v<T, bool>, bool> = true>
-inline T lexical_cast(cSv sv, T returnOnError = T(), const char *context = nullptr) {
+inline T lexical_cast(cSv sv, T returnOnError = 0, const char *context = nullptr) {
   cSv no_ws = remove_leading_whitespace(sv);
   return parse_unsigned_internal<T>(no_ws, returnOnError, context);
 }
 
 // signed integer
 template<class T, std::enable_if_t<std::is_signed_v<T>, bool> = true, std::enable_if_t<!std::is_same_v<T, bool>, bool> = true>
-inline T lexical_cast(cSv sv, T returnOnError = T(), const char *context = nullptr) {
+inline T lexical_cast(cSv sv, T returnOnError = 0, const char *context = nullptr) {
   cSv no_ws = remove_leading_whitespace(sv);
   if (!no_ws.empty() && no_ws[0] == '-')
     return parse_neg_internal<T>(no_ws, returnOnError, context);
@@ -1904,7 +1918,7 @@ inline T lexical_cast(cSv sv, T returnOnError = T(), const char *context = nullp
 
 // bool
 template<class T, std::enable_if_t<std::is_same_v<T, bool>, bool> = true>
-inline T lexical_cast(cSv sv, T returnOnError = T(), const char *context = nullptr) {
+inline T lexical_cast(cSv sv, T returnOnError = true, const char *context = nullptr) {
   long long int i = lexical_cast<long long int>(sv, std::numeric_limits<long long int>::max(), context);
   if (i == std::numeric_limits<long long int>::max()) {
     i = lexical_cast<long long int>(sv, -1, context);
@@ -2519,7 +2533,7 @@ class cContainer {
  *   - search with O(log(N))
  * see https://lafstern.org/matt/col1.pdf
 */
-template <class T, class Compare = std::less<T> >
+template <class T, class Compare = std::less<> >
 class cSortedVector {
   public:
     typedef typename std::vector<T>::iterator iterator;
@@ -2560,9 +2574,9 @@ class cSortedVector {
     void clear() { m_v.clear(); }
     void reserve(size_type new_cap) { m_v.reserve(new_cap); }
 
-    iterator insert(const T& t) {
-      iterator i = std::lower_bound(begin(), end(), t, m_cmp);
-      if (i == end() || m_cmp(t, *i)) m_v.insert(i, t);
+    template<class K> iterator insert(const K& x) {
+      iterator i = std::lower_bound(begin(), end(), x, m_cmp);
+      if (i == end() || m_cmp(x, *i)) return m_v.insert(i, T(x));
       return i;
     }
     template <class InputIterator>
@@ -2588,9 +2602,9 @@ class cSortedVector {
   ECMAScript Use the Modified ECMAScript regular expression grammar.
   icase      Character matching should be performed without regard to case.
   nosubs     When performing matches, all marked sub-expressions (expr) are treated as non-marking sub-expressions (?:expr). No matches are stored in the supplied std::regex_match structure and mark_count() is zero.
-  optimize 	 Instructs the regular expression engine to make matching faster, with the potential cost of making construction slower. For example, this might mean converting a non-deterministic FSA to a deterministic FSA.
-  collate 	 Character ranges of the form "[a-b]" will be locale sensitive.
-  multiline (C++17) Specifies that ^ shall match the beginning of a line and $ shall match the end of a line, if the ECMAScript engine is selected.
+  optimize   Instructs the regular expression engine to make matching faster, with the potential cost of making construction slower. For example, this might mean converting a non-deterministic FSA to a deterministic FSA.
+  collate    Character ranges of the form "[a-b]" will be locale sensitive.
+  multiline  (C++17) Specifies that ^ shall match the beginning of a line and $ shall match the end of a line, if the ECMAScript engine is selected.
 
 
 */
@@ -2657,6 +2671,27 @@ class cMeasureTime {
     std::chrono::duration<double> sumT = std::chrono::duration<double>(0.);
     std::chrono::duration<double> maxT = std::chrono::duration<double>(0.);
     std::chrono::time_point<std::chrono::high_resolution_clock> begin;
+};
+class cBuffer {
+  private:
+    char *m_buffer;
+    size_t m_size;
+  public:
+    cBuffer(size_t Size) {
+      m_size = Size;
+      m_buffer = (char*)malloc(Size);
+      if (!m_buffer) {
+        esyslog3("malloc insufficient memory, Size = ", Size);
+        throw std::bad_alloc();
+      }
+    }
+    cBuffer(const cBuffer&) = delete;               // don't copy!
+    cBuffer &operator= (const cBuffer &) = delete;  // don't copy!
+    ~cBuffer() { free(m_buffer); }
+    operator char * () { return m_buffer; }
+    operator uchar * () { return (uchar *)m_buffer; }
+    operator void * () { return (void *)m_buffer; }
+    size_t size() const { return m_size; }
 };
 
 #endif // __STRINGHELPERS_H

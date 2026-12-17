@@ -162,39 +162,63 @@ void write_backup_error(const char *context, const char *filename, int rc, sqlit
   esyslog("tvscraper: ERROR %s, filename %s, error: %s, error code %i extendedErrCode %i", context, filename, err?err:"no error message", rc, extendedErrCode);
 }
 int cTVScraperDB::LoadOrSaveDb(sqlite3 *pInMemory, const char *zFilename, int isSave) {
-    int rc;                   /* Function return code */
-    sqlite3 *pFile;           /* Database connection opened on zFilename */
-    sqlite3_backup *pBackup;  /* Backup object used to copy data */
-    sqlite3 *pTo;             /* Database to copy to (pFile or pInMemory) */
-    sqlite3 *pFrom;           /* Database to copy from (pFile or pInMemory) */
+	int rc;                   /* Function return code */
+	sqlite3 *pFile;           /* Database connection opened on zFilename */
+	sqlite3_backup *pBackup;  /* Backup object used to copy data */
+	sqlite3 *pTo;             /* Database to copy to (pFile or pInMemory) */
+	sqlite3 *pFrom;           /* Database to copy from (pFile or pInMemory) */
 
-    if (isSave) {
-      isyslog("tvscraper: access %s for write", zFilename);
-      rc = sqlite3_open_v2(zFilename, &pFile, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nullptr);
+	if (isSave) {
+		isyslog("tvscraper: access %s for write", zFilename);
+		rc = sqlite3_open_v2(zFilename, &pFile, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nullptr);
+	} else {
+		isyslog("tvscraper: access %s for read", zFilename);
+		rc = sqlite3_open_v2(zFilename, &pFile, SQLITE_OPEN_READONLY                       | SQLITE_OPEN_FULLMUTEX, nullptr);
+	}
+	if (rc==SQLITE_OK) {
+		pFrom = (isSave ? pInMemory : pFile);
+		pTo   = (isSave ? pFile     : pInMemory);
+		pBackup = sqlite3_backup_init(pTo, "main", pFrom, "main");
+		if (pBackup) {
+			int rc_s;
+			if (isSave) {
+// save internal memory db to hd
+        bool total_number_of_pages_reported = false;
+				unsigned consecutiveBusy = 0;
+				do {
+					// Release the source read lock between chunks when saving.
+					// Keep startup restore as a single step.
+					rc_s = sqlite3_backup_step(pBackup, 128);
+          if (!total_number_of_pages_reported) {
+            total_number_of_pages_reported = true;
+            dsyslog3("total number of pages in the memory db ", sqlite3_backup_pagecount(pBackup));  // must be called after sqlite3_backup_step!!!
+          }
+					if (rc_s == SQLITE_OK) {
+						consecutiveBusy = 0;
+						sqlite3_sleep(1);
+					} else if ((rc_s == SQLITE_BUSY || rc_s == SQLITE_LOCKED) && consecutiveBusy < 100) {
+						++consecutiveBusy;
+						sqlite3_sleep(10);
+					} else break;
+				} while (true);
+      } else {
+// load internal memory db from saved copy
+        rc_s = sqlite3_backup_step(pBackup, -1);
+      }
+			if (rc_s != SQLITE_DONE) write_backup_error("sqlite3_backup_step", zFilename, rc_s, pTo);
+			rc = sqlite3_backup_finish(pBackup);
+			if (rc != SQLITE_OK) write_backup_error("sqlite3_backup_finish", zFilename, rc, pTo);
+			else if (rc_s != SQLITE_DONE) rc = rc_s;
     } else {
-      isyslog("tvscraper: access %s for read", zFilename);
-      rc = sqlite3_open_v2(zFilename, &pFile, SQLITE_OPEN_READONLY                       | SQLITE_OPEN_FULLMUTEX, nullptr);
+      write_backup_error("sqlite3_backup_init", zFilename, sqlite3_errcode(pTo), pTo);
     }
-    if( rc==SQLITE_OK ){
-        pFrom = (isSave ? pInMemory : pFile);
-        pTo   = (isSave ? pFile     : pInMemory);
-        pBackup = sqlite3_backup_init(pTo, "main", pFrom, "main");
-        if( pBackup ){
-            int rc_s = sqlite3_backup_step(pBackup, -1);
-            if (rc_s != SQLITE_DONE) write_backup_error("sqlite3_backup_step", zFilename, rc_s, pTo);
-            rc = sqlite3_backup_finish(pBackup);
-            if (rc != SQLITE_OK) write_backup_error("sqlite3_backup_finish", zFilename, rc, pTo);
-            else if (rc_s != SQLITE_DONE) rc = rc_s;
-        } else {
-          write_backup_error("sqlite3_backup_init", zFilename, sqlite3_errcode(pTo), pTo);
-        }
-    } else {
-      write_backup_error("opening database", zFilename, rc, pFile);
-    }
-    int rc_c = sqlite3_close(pFile);
-    if (rc_c != SQLITE_OK) write_backup_error("closing database", zFilename, rc_c, pFile);
-    isyslog("tvscraper: access to %s finished, rc = %d", zFilename, rc);
-    return rc;
+  } else {
+    write_backup_error("opening database", zFilename, rc, pFile);
+  }
+  int rc_c = sqlite3_close(pFile);
+  if (rc_c != SQLITE_OK) write_backup_error("closing database", zFilename, rc_c, pFile);
+  isyslog("tvscraper: access to %s finished, rc = %d", zFilename, rc);
+  return rc;
 }
 
 bool cTVScraperDB::CreateTables(void) {
