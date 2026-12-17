@@ -202,3 +202,56 @@ CI exercises the exact extracted backup methods for both variants.
 The clean variant is a review candidate, not the field-tested binary;
 full clean package build and current Codeberg compatibility are separate
 checks. No upstream submission is made by this documentation change.
+
+## Comparison with upstream ef99b6f, 2026-12-17
+
+Upstream ef99b6fea77b1fc21055d23a763748948e594698 retains the shared
+live SQLite connection and adds the 128-page / 1 ms / 100 consecutive
+busy retries loop. It is not the previous separate-connection perf2.
+The user compared a synthetic model E of this behavior against C, the
+private RAM snapshot with the application lock held for the RAM copy.
+Two reversed-order rounds, nominal writer intervals 100 and 10 ms,
+test-only incremental deadline 60 s, SQLite 3.46.1, rollback journal,
+221822976-byte synthetic database, on actual yaVDR hardware.
+Both variants completed 4/4 (DONE + finish=0), with zero reader/writer
+failures, zero backup/writer retries, integrity ok, 48000 rows and zero
+mismatched pairs in each run.
+
+| Round / writer interval | E max read ms | C max read ms | E max write ms | C max write ms |
+|---|---:|---:|---:|---:|
+| 1 / 100 ms | 1034.08 | 641.030 | 972.311 | 641.604 |
+| 1 / 10 ms | 994.445 | 658.778 | 991.357 | 655.487 |
+| 2 / 100 ms | 3984.41 | 643.857 | 3927.74 | 643.780 |
+| 2 / 10 ms | 1294.86 | 638.459 | 1292.02 | 635.965 |
+
+E P95 read 19.4886–80.5357 ms; C 0.126275–0.197648 ms. E max step
+995.393–3985.58 ms (424 steps per backup); C RAM copy 640.290–659.213 ms.
+The disk phase is not a controlled fixed workload. This benchmark
+models the upstream algorithm; it is not a full ef99b6f plugin run.
+
+## Optional RAM snapshot on upstream ef99b6f
+
+contrib/upstream/0005-optional-ram-snapshot.patch applies ALONE to
+ef99b6f, NOT to master or atop the earlier patches. It preserves
+the upstream incremental backup as the default. Native plugin setup
+stores BackupRamMode (0/1), BackupRamMaxMiB (default 512) and
+BackupRamReserveMiB (default 512). Enabled means use the snapshot only
+when the logical SQLite DB size fits the configured maximum and twice
+that size plus the reserve fits Linux MemAvailable. The two-state
+switch avoids redundant on/auto modes and unsafe forced allocation.
+The memory estimate is not a hard cap and does not check cgroup quotas.
+Missing memory info, insufficient budget or a snapshot SQLITE_NOMEM
+before disk writes fall back to upstream incremental backup. Other
+snapshot and disk failures are returned. The config lock is released
+before taking the database lock, and the database lock is released
+before disk I/O. The private snapshot uses a one-step disk backup.
+No new services, schema or external dependencies; no VDR-Suite needed.
+The patch also propagates backup-init and close errors. Startup restore
+and disk-only/read-only behavior remain unchanged.
+
+CI applies the exact patch to the imported ef99b6f commit and exercises
+the extracted memory policy, configuration-value parser and backup
+methods with SQLite. The real VDR menu, full plugin build and field
+observation of this new optional variant are separate from CI.
+The currently installed perf3+diag and the mirrored upstream/master
+branch are not changed. No upstream submission yet.
