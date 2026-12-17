@@ -37,3 +37,14 @@ jobs:
           grep -q '^int cTVScraperDB::LoadOrSaveDb' "$tmp/snapshot_impl.inc"
           g++ -std=c++17 -Wall -Wextra -Werror -pthread -I"$tmp" tests/ram_snapshot_test.cpp -lsqlite3 -o "$tmp/snapshot-test"
           "$tmp/snapshot-test"
+      - name: Apply optional snapshot patch to ef99b6f and test exact backup methods
+        run: |
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          git archive ef99b6fea77b1fc21055d23a763748948e594698 config.h config.c setup.h setup.c tvscraperdb.h tvscraperdb.c po/de_DE.po README.md | tar -x -C "$tmp"
+          (cd "$tmp" && git apply --check "$GITHUB_WORKSPACE/contrib/upstream/0005-optional-ram-snapshot.patch" && git apply "$GITHUB_WORKSPACE/contrib/upstream/0005-optional-ram-snapshot.patch")
+          awk '/^struct sBackupRamSettings \{/{copy=1} copy{print} copy && /^};/{exit}' "$tmp/config.h" > "$tmp/backup_ram_settings.inc"
+          awk '/^static bool parseBackupRamSetting/{copy=1} copy{print} copy && /^}/{exit}' "$tmp/config.c" > "$tmp/backup_ram_parse.inc"
+          awk '/^\/\/ Read the available physical memory/{copy=1} /^bool cTVScraperDB::CreateTables/{copy=0} copy' "$tmp/tvscraperdb.c" > "$tmp/optional_snapshot_impl.inc"
+          g++ -std=c++17 -Wall -Wextra -Werror -pthread -I"$tmp" tests/optional_ram_snapshot_test.cpp -lsqlite3 -o "$tmp/optional-test"
+          "$tmp/optional-test"
