@@ -1,0 +1,392 @@
+diff --git a/config.h b/config.h
+--- a/config.h
++++ b/config.h
+@@ -50,7 +50,13 @@
+     ~cTVScraperConfigLock();
+ };
+ 
+-class cTVScraperConfig {
++struct sBackupRamSettings {
++    int mode = 0;        // 0: incremental, 1: snapshot when memory permits
++    int maxMiB = 512;    // maximum logical snapshot database size
++    int reserveMiB = 512; // minimum estimated available RAM after snapshot
++};
++
++class cTVScraperConfig {
+   private:
+ // command line paramters
+     string themoviedbSearchOption = "";
+@@ -79,7 +85,8 @@
+     std::map<tChannelID,int> m_HD_Channels;  // int = 0->SD, 1->HD, 2->UHD
+     cSortedVector<std::string> m_excludedRecordingFolders;
+     cSortedVector<int> m_TV_Shows;  // TV_Shows where missing episodes will be recorded
+-    int m_enableAutoTimers;
++    int m_enableAutoTimers;
++    sBackupRamSettings m_backupRam;
+ // End of list of data that can be changed in the setup menu
+     bool m_HD_ChannelsModified = false;
+     std::map<std::string,int,std::less<>> m_TheTVDB_company_name_networkID;
+@@ -144,7 +151,8 @@
+     map<tChannelID, int> GetChannelHD() const { map<tChannelID, int> r; cTVScraperConfigLock l; if (m_HD_ChannelsModified) r = m_HD_Channels; return r; }
+     bool recordingFolderSelected(const std::string &recordingFolder) const { cTVScraperConfigLock l; return m_excludedRecordingFolders.find(recordingFolder) == m_excludedRecordingFolders.end(); }
+     bool TV_ShowSelected(int TV_Show) const { cTVScraperConfigLock l; return m_TV_Shows.find(TV_Show) != m_TV_Shows.end(); }
+-    int getEnableAutoTimers() const { cTVScraperConfigLock l; int r = m_enableAutoTimers; return r; }
++    int getEnableAutoTimers() const { cTVScraperConfigLock l; int r = m_enableAutoTimers; return r; }
++    sBackupRamSettings GetBackupRamSettings() const { cTVScraperConfigLock l; return m_backupRam; }
+     cLanguages &Languages() { return m_languages; }
+ 
+     bool loadPlugins();
+diff --git a/config.c b/config.c
+--- a/config.c
++++ b/config.c
+@@ -1,4 +1,6 @@
+-#include <filesystem>
++#include <filesystem>
++#include <charconv>
++#include <cstring>
+ #include <fstream>
+ #include <dlfcn.h>
+ #include "config.h"
+@@ -175,7 +177,17 @@
+   m_autoTimersPath.append(1, '~');
+ }
+ 
+-bool cTVScraperConfig::SetupParse(const char *Name, const char *Value) {
++static bool parseBackupRamSetting(const char *value, int &target, int min, int max) {
++    int parsed = 0;
++    const char *end = value + std::strlen(value);
++    const auto result = std::from_chars(value, end, parsed);
++    if (result.ec != std::errc() || result.ptr != end || parsed < min || parsed > max)
++      return false;
++    target = parsed;
++    return true;
++}
++
++bool cTVScraperConfig::SetupParse(const char *Name, const char *Value) {
+     cTVScraperConfigLock lw(true);
+     if (strcmp(Name, "ScrapChannels") == 0) {
+         m_channels = getSetFromString<tChannelID>(Value);
+@@ -201,7 +213,13 @@
+     } else if (strcmp(Name, "writeEpisodeToEpg") == 0) {
+         m_writeEpisodeToEpg = atoi(Value);
+         return true;
+-    } else if (strcmp(Name, "enableAutoTimers") == 0) {
++    } else if (strcmp(Name, "BackupRamMode") == 0) {
++        return parseBackupRamSetting(Value, m_backupRam.mode, 0, 1);
++    } else if (strcmp(Name, "BackupRamMaxMiB") == 0) {
++        return parseBackupRamSetting(Value, m_backupRam.maxMiB, 1, 65536);
++    } else if (strcmp(Name, "BackupRamReserveMiB") == 0) {
++        return parseBackupRamSetting(Value, m_backupRam.reserveMiB, 0, 65536);
++    } else if (strcmp(Name, "enableAutoTimers") == 0) {
+         m_enableAutoTimers = atoi(Value);
+         return true;
+     } else if (strcmp(Name, "defaultLanguage") == 0) {
+diff --git a/setup.h b/setup.h
+--- a/setup.h
++++ b/setup.h
+@@ -121,7 +121,8 @@
+     langOsd langDefault;
+     langOsd langAdditional;
+     int m_enableDebug;
+-    int m_enableAutoTimers;
++    int m_enableAutoTimers;
++    sBackupRamSettings m_backupRam;
+     std::vector<int> m_selectedRecordingFolders;
+     std::vector<int> m_selectedTV_Shows;
+     int m_NumberOfAdditionalLanguages;
+diff --git a/setup.c b/setup.c
+--- a/setup.c
++++ b/setup.c
+@@ -343,7 +343,8 @@
+ // copy data from config to local data, which will be directly changed in OSD
+   m_enableDebug = config.enableDebug;
+   m_writeEpisodeToEpg = config.m_writeEpisodeToEpg;
+-  m_enableAutoTimers = config.m_enableAutoTimers;
++  m_enableAutoTimers = config.m_enableAutoTimers;
++  m_backupRam = config.GetBackupRamSettings();
+ // Recording folders
+   m_allRecordingFolders = getAllRecordingFolders(m_recordings_width);
+   for (const std::string &recordingFolder: m_allRecordingFolders)
+@@ -413,7 +414,10 @@
+   Add(new cOsdItem(m_Trigger_scraping_Video_Directory));
+   Add(new cOsdItem(m_Trigger_EPG_scraping));
+   Add(new cMenuEditBoolItem(tr("Write episode to EPG"), &m_writeEpisodeToEpg));
+-  Add(new cMenuEditBoolItem(tr("Enable Debug Logging"), &m_enableDebug));
++  Add(new cMenuEditBoolItem(tr("Enable Debug Logging"), &m_enableDebug));
++  Add(new cMenuEditBoolItem(tr("RAM snapshot for backup"), &m_backupRam.mode));
++  Add(new cMenuEditIntItem(tr("Maximum snapshot size (MiB)"), &m_backupRam.maxMiB, 1, 65536));
++  Add(new cMenuEditIntItem(tr("RAM reserve after snapshot (MiB)"), &m_backupRam.reserveMiB, 0, 65536));
+ 
+   SetCurrent(Get(currentItem));
+   Display();
+@@ -466,7 +470,8 @@
+     cTVScraperConfigLock lw(true);
+     config.enableDebug = m_enableDebug;
+     config.m_writeEpisodeToEpg = m_writeEpisodeToEpg;
+-    config.m_enableAutoTimers = m_enableAutoTimers;
++    config.m_enableAutoTimers = m_enableAutoTimers;
++    config.m_backupRam = m_backupRam;
+ 
+     config.m_excludedRecordingFolders = menuSelectionsToSet<string>(m_allRecordingFolders, m_selectedRecordingFolders, true);
+     config.m_TV_Shows = menuSelectionsToSet<int>(m_allTV_Shows, m_selectedTV_Shows, false);
+@@ -479,7 +484,10 @@
+     SetupStore("TV_Shows", getStringFromSet(config.m_TV_Shows).c_str());
+     SetupStore("enableDebug", config.enableDebug);
+     SetupStore("writeEpisodeToEpg", config.m_writeEpisodeToEpg);
+-    SetupStore("enableAutoTimers", config.m_enableAutoTimers);
++    SetupStore("enableAutoTimers", config.m_enableAutoTimers);
++    SetupStore("BackupRamMode", config.m_backupRam.mode);
++    SetupStore("BackupRamMaxMiB", config.m_backupRam.maxMiB);
++    SetupStore("BackupRamReserveMiB", config.m_backupRam.reserveMiB);
+   }
+ //  Languages() has it's own lock -> outside the cTVScraperConfigLock lw(true);
+   std::vector<int> additionalLanguages;
+diff --git a/tvscraperdb.h b/tvscraperdb.h
+--- a/tvscraperdb.h
++++ b/tvscraperdb.h
+@@ -504,7 +504,7 @@
+     bool TableColumnExists(const char *table, const char *column);
+     void AddColumnIfNotExists(const char *table, const char *column, const char *type);
+ // others
+-    int LoadOrSaveDb(sqlite3 *pInMemory, const char *zFilename, int isSave);
++    int LoadOrSaveDb(sqlite3 *pInMemory, const char *zFilename, int isSave, bool incremental = true);
+     bool CreateTables(void);
+     void WriteRecordingInfo(const cRecording *recording, int movie_tv_id, int season_number, int episode_number);
+ public:
+diff --git a/tvscraperdb.c b/tvscraperdb.c
+--- a/tvscraperdb.c
++++ b/tvscraperdb.c
+@@ -3,7 +3,9 @@
+ #include <vector>
+ #include <sqlite3.h>
+ #include <stdarg.h>
+-#include <filesystem>
++#include <filesystem>
++#include <fstream>
++#include <cstdint>
+ #include "tvscraperdb.h"
+ #include "services.h"
+ #include "rapidjson/pointer.h"
+@@ -150,20 +152,120 @@
+   return CreateTables();
+ }
+ 
+-int cTVScraperDB::BackupToDisc(void) {
+-  int rc = SQLITE_OK;
+-  if (inMem) rc = LoadOrSaveDb(db, dbPathPhys.c_str(), true);
+-  return rc;
+-}
++// Read the available physical memory, not MemFree or total RAM.
++static uint64_t backupRamAvailableKiB(std::istream &meminfo) {
++  std::string line;
++  while (std::getline(meminfo, line)) {
++    if (line.compare(0, 13, "MemAvailable:") != 0) continue;
++    std::istringstream value(line.substr(13));
++    uint64_t kib = 0;
++    std::string unit;
++    if (value >> kib >> unit && unit == "kB") return kib;
++    break;
++  }
++  return 0;
++}
++
++// A conservative estimate, not a hard SQLite heap limit.
++static bool backupRamFits(const sBackupRamSettings &settings, uint64_t bytes,
++                          uint64_t availableKiB) {
++  if (!settings.mode || !bytes || settings.maxMiB < 1 || settings.reserveMiB < 0)
++    return false;
++  const uint64_t maxBytes = uint64_t(settings.maxMiB) * 1024 * 1024;
++  if (bytes > maxBytes) return false;
++  const uint64_t reserveKiB = uint64_t(settings.reserveMiB) * 1024;
++  const uint64_t snapshotKiB = (bytes + 1023) / 1024;
++  return availableKiB >= reserveKiB &&
++         snapshotKiB <= (availableKiB - reserveKiB) / 2;
++}
++
++static int backupRamPragma(sqlite3 *db, const char *sql, sqlite3_int64 &value) {
++  sqlite3_stmt *stmt = nullptr;
++  int rc = sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr);
++  if (rc == SQLITE_OK) {
++    rc = sqlite3_step(stmt);
++    if (rc == SQLITE_ROW) {
++      value = sqlite3_column_int64(stmt, 0);
++      rc = value > 0 ? SQLITE_OK : SQLITE_ERROR;
++    } else if (rc == SQLITE_DONE) rc = SQLITE_ERROR;
++  }
++  const int finalizeRc = sqlite3_finalize(stmt);
++  return rc == SQLITE_OK ? finalizeRc : rc;
++}
++
++int cTVScraperDB::BackupToDisc(void) {
++  if (!inMem) return SQLITE_OK;
++  // Copy config under its own lock, before taking the database lock.
++  const auto settings = config.GetBackupRamSettings();
++  if (!settings.mode) return LoadOrSaveDb(db, dbPathPhys.c_str(), true);
++
++  sqlite3 *snapshot = nullptr;
++  int rc = SQLITE_OK;
++  bool useSnapshot = false;
++  {
++    cLockDB lock(this);
++    sqlite3_int64 pageSize = 0, pageCount = 0;
++    rc = backupRamPragma(db, "PRAGMA main.page_size", pageSize);
++    if (rc == SQLITE_OK) rc = backupRamPragma(db, "PRAGMA main.page_count", pageCount);
++    if (rc == SQLITE_OK) {
++      // SQLite page size <= 65536, page count <= 2^32-2.
++      // No allocation is attempted before checking the size and memory budget.
++      std::ifstream meminfo("/proc/meminfo");
++      useSnapshot = backupRamFits(settings, uint64_t(pageSize) * uint64_t(pageCount),
++                                  backupRamAvailableKiB(meminfo));
++      if (useSnapshot) {
++        rc = sqlite3_open_v2(":memory:", &snapshot,
++            SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nullptr);
++        if (rc == SQLITE_OK) {
++          const std::string pragma = "PRAGMA main.page_size=" + std::to_string(pageSize);
++          rc = sqlite3_exec(snapshot, pragma.c_str(), nullptr, nullptr, nullptr);
++        }
++        if (rc == SQLITE_OK) {
++          sqlite3_backup *backup = sqlite3_backup_init(snapshot, "main", db, "main");
++          if (backup) {
++            const int stepRc = sqlite3_backup_step(backup, -1);
++            const int finishRc = sqlite3_backup_finish(backup);
++            rc = finishRc != SQLITE_OK ? finishRc :
++                 (stepRc == SQLITE_DONE ? SQLITE_OK : (stepRc == SQLITE_OK ? SQLITE_ERROR : stepRc));
++          } else rc = sqlite3_errcode(snapshot);
++        }
++      }
++    }
++  }
++  // Release the live database lock before any persistent writes.
++  if (rc == SQLITE_OK && !useSnapshot) {
++    isyslog("tvscraper: RAM snapshot skipped (memory or size limit), using incremental backup");
++    return LoadOrSaveDb(db, dbPathPhys.c_str(), true);
++  }
++  const bool outOfMemory = rc == SQLITE_NOMEM;
++  if (rc == SQLITE_OK) {
++    isyslog("tvscraper: saving RAM snapshot");
++    rc = LoadOrSaveDb(snapshot, dbPathPhys.c_str(), true, false);
++  } else esyslog("tvscraper: ERROR creating RAM snapshot, rc=%d", rc);
++  if (snapshot) {
++    const int closeRc = sqlite3_close(snapshot);
++    if (closeRc != SQLITE_OK) {
++      esyslog("tvscraper: ERROR closing RAM snapshot, rc=%d", closeRc);
++      return closeRc;
++    }
++  }
++  // Only an allocation failure before persistent writes may fall back.
++  // Other snapshot errors and disk errors must be reported, not masked.
++  if (outOfMemory) {
++    isyslog("tvscraper: RAM snapshot allocation failed, using incremental backup");
++    return LoadOrSaveDb(db, dbPathPhys.c_str(), true);
++  }
++  return rc;
++}
+ 
+ void write_backup_error(const char *context, const char *filename, int rc, sqlite3 *db = nullptr) {
+   int extendedErrCode = db?sqlite3_extended_errcode(db):0;
+   const char *err = db?sqlite3_errmsg(db):sqlite3_errstr(rc);
+   esyslog("tvscraper: ERROR %s, filename %s, error: %s, error code %i extendedErrCode %i", context, filename, err?err:"no error message", rc, extendedErrCode);
+ }
+-int cTVScraperDB::LoadOrSaveDb(sqlite3 *pInMemory, const char *zFilename, int isSave) {
++int cTVScraperDB::LoadOrSaveDb(sqlite3 *pInMemory, const char *zFilename, int isSave, bool incremental) {
+ 	int rc;                   /* Function return code */
+-	sqlite3 *pFile;           /* Database connection opened on zFilename */
++	sqlite3 *pFile = nullptr; /* Database connection opened on zFilename */
+ 	sqlite3_backup *pBackup;  /* Backup object used to copy data */
+ 	sqlite3 *pTo;             /* Database to copy to (pFile or pInMemory) */
+ 	sqlite3 *pFrom;           /* Database to copy from (pFile or pInMemory) */
+@@ -181,8 +283,8 @@
+ 		pBackup = sqlite3_backup_init(pTo, "main", pFrom, "main");
+ 		if (pBackup) {
+ 			int rc_s;
+-			if (isSave) {
+-// save internal memory db to hd
++			if (isSave && incremental) {
++// save live internal memory db to hd in chunks
+         bool total_number_of_pages_reported = false;
+ 				unsigned consecutiveBusy = 0;
+ 				do {
+@@ -202,21 +304,25 @@
+ 					} else break;
+ 				} while (true);
+       } else {
+-// load internal memory db from saved copy
++// restore from disk or save a private RAM snapshot
+         rc_s = sqlite3_backup_step(pBackup, -1);
+       }
+ 			if (rc_s != SQLITE_DONE) write_backup_error("sqlite3_backup_step", zFilename, rc_s, pTo);
+ 			rc = sqlite3_backup_finish(pBackup);
+ 			if (rc != SQLITE_OK) write_backup_error("sqlite3_backup_finish", zFilename, rc, pTo);
+-			else if (rc_s != SQLITE_DONE) rc = rc_s;
++			else if (rc_s != SQLITE_DONE) rc = rc_s == SQLITE_OK ? SQLITE_ERROR : rc_s;
+     } else {
+-      write_backup_error("sqlite3_backup_init", zFilename, sqlite3_errcode(pTo), pTo);
++      rc = sqlite3_errcode(pTo);
++      write_backup_error("sqlite3_backup_init", zFilename, rc, pTo);
+     }
+   } else {
+     write_backup_error("opening database", zFilename, rc, pFile);
+   }
+-  int rc_c = sqlite3_close(pFile);
+-  if (rc_c != SQLITE_OK) write_backup_error("closing database", zFilename, rc_c, pFile);
++  int rc_c = pFile ? sqlite3_close(pFile) : SQLITE_OK;
++  if (rc_c != SQLITE_OK) {
++    write_backup_error("closing database", zFilename, rc_c, pFile);
++    if (rc == SQLITE_OK) rc = rc_c;
++  }
+   isyslog("tvscraper: access to %s finished, rc = %d", zFilename, rc);
+   return rc;
+ }
+diff --git a/po/de_DE.po b/po/de_DE.po
+--- a/po/de_DE.po
++++ b/po/de_DE.po
+@@ -74,8 +74,17 @@
+ msgid "Write episode to EPG"
+ msgstr "Episode in das EPG schreiben"
+ 
+-msgid "Enable Debug Logging"
+-msgstr "Debug Logging aktivieren"
++msgid "Enable Debug Logging"
++msgstr "Debug Logging aktivieren"
++
++msgid "RAM snapshot for backup"
++msgstr "RAM-Snapshot für Backup"
++
++msgid "Maximum snapshot size (MiB)"
++msgstr "Maximale Snapshot-Größe (MiB)"
++
++msgid "RAM reserve after snapshot (MiB)"
++msgstr "RAM-Reserve nach Snapshot (MiB)"
+ 
+ msgid "Create timers for missing episodes of this TV show?"
+ msgstr "Timer für fehlende Folgen der Serie anlegen?"
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -101,7 +101,25 @@
+ If /dev/shm/ is available, the database is kept in memory during runtime
+ which improves performance. In the configured plugin basedir only a
+ persistent backup of the database is stored then. If /dev/shm/ is not
+-available, only the database file in the plugin base directory is used.
++available, only the database file in the plugin base directory is used.
++
++For databases kept in /dev/shm, the plugin setup menu can optionally enable
++a temporary private RAM snapshot for backup (default: disabled). This
++reduces the time the live database is blocked by disk I/O. The original
++incremental backup remains the default and is used if the snapshot does
++not fit the configured limits. No change to the live database location.
++
++The VDR setup.conf keys are BackupRamMode (0=off, 1=enabled when memory
++permits), BackupRamMaxMiB (1..65536, default 512), and BackupRamReserveMiB
++(0..65536, default 512), each prefixed with tvscraper. The maximum is the
++logical database size, not a hard allocation cap. Before each backup the
++plugin checks SQLite page size/count and Linux MemAvailable, requiring
++twice the logical size (estimated overhead) plus the configured reserve.
++Missing memory information, exceeded limits or a snapshot allocation
++failure use the incremental backup. Other snapshot errors and disk
++errors are returned normally. The estimate does not enforce a process
++or cgroup memory limit and cannot guarantee future available memory.
++Changes take effect on the next backup; no restart is needed.
+ 
+ Languages
+ ---------
