@@ -26,3 +26,14 @@ jobs:
           grep -q '^int cTVScraperDB::LoadOrSaveDb' "$tmp/snapshot_impl.inc"
           g++ -std=c++17 -Wall -Wextra -Werror -pthread -I"$tmp" tests/ram_snapshot_test.cpp -lsqlite3 -o "$tmp/snapshot-test"
           "$tmp/snapshot-test"
+      - name: Apply clean RAM snapshot patch and test exact backup methods
+        run: |
+          tmp=$(mktemp -d)
+          trap 'rm -rf -- "$tmp"' EXIT
+          git show 5807bfb46734ad6ccf70f30ba3ea1443ca5014b3:tvscraperdb.c > "$tmp/tvscraperdb.c"
+          (cd "$tmp" && git apply --check "$GITHUB_WORKSPACE/contrib/upstream/0004-ram-snapshot.patch" && git apply "$GITHUB_WORKSPACE/contrib/upstream/0004-ram-snapshot.patch")
+          awk '/^\/\/ Copy to a private RAM database first/{copy=1} /^bool cTVScraperDB::CreateTables/{copy=0} copy' "$tmp/tvscraperdb.c" > "$tmp/snapshot_impl.inc"
+          grep -q '^int cTVScraperDB::BackupToDisc' "$tmp/snapshot_impl.inc"
+          grep -q '^int cTVScraperDB::LoadOrSaveDb' "$tmp/snapshot_impl.inc"
+          g++ -std=c++17 -Wall -Wextra -Werror -pthread -I"$tmp" tests/ram_snapshot_test.cpp -lsqlite3 -o "$tmp/snapshot-test"
+          "$tmp/snapshot-test"
