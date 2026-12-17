@@ -157,3 +157,48 @@ This is not a full VDR package build. Next: build/install perf3+diag using
 existing Debian packaging, retain perf2+diag rollback, observe actual
 recording/EPG/OSD activity, errors, memory and backup latency. No upstream
 submission before real-system confirmation.
+
+## Field observation: 2026-12-17, perf3+diag
+
+The user built and installed the yaVDR binary package
+1.2.16+git20261211-11-5807bfb-0yavdr0~resolute+perf3+diag from
+the standalone 0003 patch (fork revision f66bd1a). Observation window
+2026-12-16 16:54:27 through 2026-12-17 17:42:32 (24 h 48 min 5 s),
+across four VDR PIDs (10920, 21369, 1645, 22575), not continuous uptime.
+ExtEPG was installed during the window but not configured with a channelmap.
+The supplied logs report:
+
+- 35 snapshots, all rc=0; 54215 pages of 4096 bytes (211.78 MiB).
+  Copy time min/mean/median/max 353.964/549.251/627.500/877.249 ms.
+  Snapshot acquisition interval max 250 us.
+- 35 disk backup steps with SQLITE_DONE and matching final access rc=0;
+  mean 6287.114 ms, min 4835 ms, max 23253 ms. One further access-finished
+  message at startup is not counted as a backup.
+- No SQLite errors in the filtered TVScraper log. Two read-only persistent
+  integrity checks returned ok (SQLite 3.46.1), morning and evening.
+- 61 thresholded event lookup logs, max application mutex wait 628.847 ms,
+  max query/reset 122.188 ms, max combined 628.998 ms; zero >= 1 s.
+  Six samples with >50 ms mutex wait coincide with snapshot completions.
+  This is compatible with the intended short snapshot lock, not proof of
+  absence of all blocking. Compared with perf2+diag's observed maximum
+  3729.706 ms, the max mutex wait is 83.1% lower. Different workload and
+  observation periods; not a controlled production A/B test.
+- Three listed SuiteOSD warnings: native_menu_open 67.575 ms,
+  hero_channel_switch 73.159 ms, snapshot_epg_acquire 728.272 ms.
+  No logged TVScraper-specific multi-second OSD service stalls in this
+  excerpt. The EPG lock is not attributed to TVScraper.
+- Final system available RAM 4.6 GiB, swap 24 KiB, VDR RSS 573936 KiB.
+  Peak extra snapshot allocation was not sampled; no memory claim beyond
+  the logical database size and point-in-time observations.
+
+The planned >24-hour observation and latest integrity check passed.
+Keep the instrumented package for further field observation; no need to
+reinstall it for upstream review. The clean standalone candidate
+contrib/upstream/0004-ram-snapshot.patch is derived from 0003 by removing
+local timing/logging and reverting the instrumented event lookup to
+the baseline; functional snapshot and error handling are retained.
+Apply 0004 ALONE against 5807bfb, not after 0001, 0002 or 0003.
+CI exercises the exact extracted backup methods for both variants.
+The clean variant is a review candidate, not the field-tested binary;
+full clean package build and current Codeberg compatibility are separate
+checks. No upstream submission is made by this documentation change.
