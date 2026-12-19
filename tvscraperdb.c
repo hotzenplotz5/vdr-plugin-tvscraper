@@ -4,6 +4,8 @@
 #include <sqlite3.h>
 #include <stdarg.h>
 #include <filesystem>
+#include <chrono>
+#include <algorithm>
 #include "tvscraperdb.h"
 #include "services.h"
 #include "rapidjson/pointer.h"
@@ -181,6 +183,18 @@ int cTVScraperDB::LoadOrSaveDb(sqlite3 *pInMemory, const char *zFilename, int is
 		pBackup = sqlite3_backup_init(pTo, "main", pFrom, "main");
 		if (pBackup) {
 			int rc_s;
+            using Clock = std::chrono::steady_clock;
+            unsigned steps = 0, busyRetries = 0;
+            long long maxStepUs = 0;
+            const auto started = Clock::now();
+            auto timedStep = [&](int pages) {
+              const auto begin = Clock::now();
+              const int result = sqlite3_backup_step(pBackup, pages);
+              const auto durationUs = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-begin).count();
+              ++steps;
+              maxStepUs = std::max(maxStepUs, static_cast<long long>(durationUs));
+              return result;
+            };
 			if (isSave && !max_speed) {
 // save internal memory db to hd
         bool total_number_of_pages_reported = false;
@@ -188,7 +202,7 @@ int cTVScraperDB::LoadOrSaveDb(sqlite3 *pInMemory, const char *zFilename, int is
 				do {
 					// Release the source read lock between chunks when saving.
 					// Keep startup restore as a single step.
-					rc_s = sqlite3_backup_step(pBackup, 128);
+					rc_s = timedStep(128);
           if (!total_number_of_pages_reported) {
             total_number_of_pages_reported = true;
             dsyslog3("total number of pages in the memory db ", sqlite3_backup_pagecount(pBackup));  // must be called after sqlite3_backup_step!!!
@@ -198,13 +212,19 @@ int cTVScraperDB::LoadOrSaveDb(sqlite3 *pInMemory, const char *zFilename, int is
 						sqlite3_sleep(250);
 					} else if ((rc_s == SQLITE_BUSY || rc_s == SQLITE_LOCKED) && consecutiveBusy < 100) {
 						++consecutiveBusy;
+                        ++busyRetries;
 						sqlite3_sleep(250);
 					} else break;
 				} while (true);
       } else {
 // load internal memory db from saved copy
-        rc_s = sqlite3_backup_step(pBackup, -1);
+        rc_s = timedStep(-1);
       }
+            if (isSave) {
+              const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-started).count();
+              isyslog("tvscraper: BACKUP_PERF elapsed_ms=%lld max_step_us=%lld steps=%u busy_retries=%u rc=%d max_speed=%d",
+                  static_cast<long long>(elapsed), maxStepUs, steps, busyRetries, rc_s, int(max_speed));
+            }
 			if (rc_s != SQLITE_DONE) write_backup_error("sqlite3_backup_step", zFilename, rc_s, pTo);
 			rc = sqlite3_backup_finish(pBackup);
 			if (rc != SQLITE_OK) write_backup_error("sqlite3_backup_finish", zFilename, rc, pTo);
@@ -1247,10 +1267,25 @@ bool cTVScraperDB::ClearRuntimeDurationDeviation(const cRecording *recording) co
 
 bool cTVScraperDB::GetMovieTvID(const cEvent *event, int &movie_tv_id, int &season_number, int &episode_number, int *runtime) const {
   if (!event) return false;
-  cUseStmt stmt(m_select_event, event->EventID(), cDbChannelId(event) );
-  if (!m_select_event.readRow() ) return false;
-  if (runtime) *runtime = m_select_event.getInt(3);
-  return m_select_event.readRow(movie_tv_id, season_number, episode_number);
+  using Clock = std::chrono::steady_clock;
+  const auto started = Clock::now();
+  auto acquired = started;
+  bool found = false;
+  {
+    cUseStmt stmt(m_select_event);
+    acquired = Clock::now();
+    m_select_event.resetBindStep(event->EventID(), cDbChannelId(event));
+    if (m_select_event.readRow()) {
+      if (runtime) *runtime = m_select_event.getInt(3);
+      found = m_select_event.readRow(movie_tv_id, season_number, episode_number);
+    }
+  }
+  const auto waitUs = std::chrono::duration_cast<std::chrono::microseconds>(acquired-started).count();
+  const auto queryUs = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-acquired).count();
+  if (waitUs+queryUs >= 50000)
+    isyslog("tvscraper: EVENT_LOOKUP_PERF mutex_wait_us=%lld query_and_reset_us=%lld found=%d",
+      static_cast<long long>(waitUs), static_cast<long long>(queryUs), int(found));
+  return found;
 }
 
 std::string cTVScraperDB::GetEpisodeName(int tvID, int seasonNumber, int episodeNumber) const {
