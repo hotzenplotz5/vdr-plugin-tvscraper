@@ -524,7 +524,7 @@ void cTVScraperWorker::ScrapRecordings(const std::vector<std::string> &recording
     if (!waitMs(100)) break;
   }
   if (new_assignment) {
-    db->BackupToDisc();
+    db->BackupToDisc(!Running() );
     TouchFile(config.GetRecordingsUpdateFileName().c_str());
   }
   if (!Running() ) return;
@@ -619,7 +619,7 @@ void cTVScraperWorker::Action(void) {
         bool newEvents = ScrapEPG();
         if (newEvents) TouchFile(config.GetEPG_UpdateFileName().c_str());
         if (newEvents && Running() ) cMovieOrTv::DeleteAllIfUnused(db);
-        if (newEvents) db->BackupToDisc();
+        if (newEvents) db->BackupToDisc(!Running() );
       }
       if (!Running() ) break;
 //    dsyslog("tvscraper: epg scraping done");

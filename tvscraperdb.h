@@ -504,7 +504,7 @@ private:
     bool TableColumnExists(const char *table, const char *column);
     void AddColumnIfNotExists(const char *table, const char *column, const char *type);
 // others
-    int LoadOrSaveDb(sqlite3 *pInMemory, const char *zFilename, int isSave);
+    int LoadOrSaveDb(sqlite3 *pInMemory, const char *zFilename, int isSave, bool max_speed = false);
     bool CreateTables(void);
     void WriteRecordingInfo(const cRecording *recording, int movie_tv_id, int season_number, int episode_number);
 public:
@@ -518,7 +518,7 @@ public:
     cTVScraperDB(void);
     virtual ~cTVScraperDB(void);
     bool Connect(void);
-    int BackupToDisc(void);
+    int BackupToDisc(bool max_speed = false);
 // allow sql statments from outside this class
 // see also class cSql
     template<typename... Args>

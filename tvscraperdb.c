@@ -150,9 +150,9 @@ bool cTVScraperDB::Connect(void) {
   return CreateTables();
 }
 
-int cTVScraperDB::BackupToDisc(void) {
+int cTVScraperDB::BackupToDisc(bool max_speed) {
   int rc = SQLITE_OK;
-  if (inMem) rc = LoadOrSaveDb(db, dbPathPhys.c_str(), true);
+  if (inMem) rc = LoadOrSaveDb(db, dbPathPhys.c_str(), true, max_speed);
   return rc;
 }
 
@@ -161,7 +161,7 @@ void write_backup_error(const char *context, const char *filename, int rc, sqlit
   const char *err = db?sqlite3_errmsg(db):sqlite3_errstr(rc);
   esyslog("tvscraper: ERROR %s, filename %s, error: %s, error code %i extendedErrCode %i", context, filename, err?err:"no error message", rc, extendedErrCode);
 }
-int cTVScraperDB::LoadOrSaveDb(sqlite3 *pInMemory, const char *zFilename, int isSave) {
+int cTVScraperDB::LoadOrSaveDb(sqlite3 *pInMemory, const char *zFilename, int isSave, bool max_speed) {
 	int rc;                   /* Function return code */
 	sqlite3 *pFile;           /* Database connection opened on zFilename */
 	sqlite3_backup *pBackup;  /* Backup object used to copy data */
@@ -181,7 +181,7 @@ int cTVScraperDB::LoadOrSaveDb(sqlite3 *pInMemory, const char *zFilename, int is
 		pBackup = sqlite3_backup_init(pTo, "main", pFrom, "main");
 		if (pBackup) {
 			int rc_s;
-			if (isSave) {
+			if (isSave && !max_speed) {
 // save internal memory db to hd
         bool total_number_of_pages_reported = false;
 				unsigned consecutiveBusy = 0;
@@ -195,10 +195,10 @@ int cTVScraperDB::LoadOrSaveDb(sqlite3 *pInMemory, const char *zFilename, int is
           }
 					if (rc_s == SQLITE_OK) {
 						consecutiveBusy = 0;
-						sqlite3_sleep(1);
+						sqlite3_sleep(250);
 					} else if ((rc_s == SQLITE_BUSY || rc_s == SQLITE_LOCKED) && consecutiveBusy < 100) {
 						++consecutiveBusy;
-						sqlite3_sleep(10);
+						sqlite3_sleep(250);
 					} else break;
 				} while (true);
       } else {
